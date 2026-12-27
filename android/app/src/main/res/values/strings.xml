@@ -2090,4 +2090,17 @@
     <string name="settings_smart_consumer_title">Enable Smart Consumer lookup (experimental)</string>
     <string name="settings_smart_consumer_subtitle">Off by default. Uses an undocumented GS1 India web endpoint disallowed by robots.txt. Open product databases continue working independently even when this is off or fails.</string>
     <string name="settings_smart_consumer_saved">Barcode lookup settings saved.</string>
+    <string name="settings_ocr_section">Invoice OCR &amp; On-Device AI</string>
+    <string name="settings_ocr_enabled_title">Enable Invoice OCR</string>
+    <string name="settings_ocr_enabled_subtitle">Uses on-device templates for Tally, Marg, Busy, Vyapar, Bajaj/DMS, and cash/credit memos. Disable to hide Scan Invoice.</string>
+    <string name="settings_ocr_ai_title">On-device AI fallback (NPU)</string>
+    <string name="settings_ocr_ai_unavailable_module">Invoice OCR module is excluded from this build.</string>
+    <string name="ocr_math_verified_badge">Math verified</string>
+    <string name="ocr_math_mismatch_badge">Check math: Δ %1$s</string>
+    <string name="ocr_ai_fallback_badge">On-device AI (NPU)</string>
+    <string name="ocr_other_adjustments_label">Round-off / Packing</string>
+    <string name="ocr_line_mrp_label">MRP</string>
+    <string name="ocr_line_discount_label">Line Disc</string>
+    <string name="ocr_create_new_product_name_required">Enter a name for every new product line before saving review.</string>
+    <string name="ocr_ai_status_checking">Checking device RAM &amp; AICore…</string>
 </resources>

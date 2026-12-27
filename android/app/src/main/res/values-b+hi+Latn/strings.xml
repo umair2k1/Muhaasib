@@ -2090,4 +2090,17 @@
     <string name="settings_smart_consumer_title">Smart Consumer lookup on karein (experimental)</string>
     <string name="settings_smart_consumer_subtitle">Default se band hai. Ye undocumented GS1 India web endpoint use karta hai jo robots.txt mein disallowed hai. Band ya fail hone par bhi open databases alag se kaam karte rahenge.</string>
     <string name="settings_smart_consumer_saved">Barcode lookup settings save ho gayi.</string>
+    <string name="settings_ocr_section">Invoice OCR aur On-Device AI</string>
+    <string name="settings_ocr_enabled_title">Invoice OCR chalu karein</string>
+    <string name="settings_ocr_enabled_subtitle">Tally, Marg, Busy, Vyapar, Bajaj/DMS aur cash/credit memo ke liye on-device templates use karta hai. Scan Invoice chhupane ke liye band karein.</string>
+    <string name="settings_ocr_ai_title">On-device AI fallback (NPU)</string>
+    <string name="settings_ocr_ai_unavailable_module">Is build mein Invoice OCR module shamil nahi hai.</string>
+    <string name="ocr_math_verified_badge">Math verified</string>
+    <string name="ocr_math_mismatch_badge">Math check karein: Δ %1$s</string>
+    <string name="ocr_ai_fallback_badge">On-device AI (NPU)</string>
+    <string name="ocr_other_adjustments_label">Round-off / Packing</string>
+    <string name="ocr_line_mrp_label">MRP</string>
+    <string name="ocr_line_discount_label">Line Disc</string>
+    <string name="ocr_create_new_product_name_required">Review save karne se pehle har naye product ka naam daalein.</string>
+    <string name="ocr_ai_status_checking">Device RAM aur AICore check ho raha hai…</string>
 </resources>

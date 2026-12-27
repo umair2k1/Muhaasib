@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.muhaasib.app.api.generated.models.PurchaseExtractionDraftDto
 import com.muhaasib.app.api.generated.models.PurchaseExtractionDraftSummaryDto
+import com.muhaasib.app.api.generated.models.ReviewedInvoiceLineInputNewProduct
 import com.muhaasib.app.api.generated.models.ReviewedInvoicePayload
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
@@ -13,6 +14,7 @@ import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.data.local.ProductCacheEntity
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.ExpenseAttachmentValidator
 import com.muhaasib.app.data.repository.ExtractedInvoiceJson
@@ -27,6 +29,7 @@ import com.muhaasib.app.ocr.InvoiceOcrBridge
 import com.muhaasib.app.ocr.InvoiceOcrEngineProvider
 import com.muhaasib.app.ocr.OcrCatalogueItem
 import com.muhaasib.app.ocr.OcrExtractionResult
+import com.muhaasib.app.ocr.OcrPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -78,14 +81,27 @@ data class ExtractedReviewLineDraft(
     val hsnCode: String = "",
     val gstRateText: String = "0",
     val isTaxCreditable: Boolean = true,
+    val mrpText: String = "",
+    val isNewProduct: Boolean = false,
+    val newProductName: String = "",
+    val newProductCategory: String = "",
+    val newProductSellPriceText: String = "",
+    val newProductExchangePriceText: String = "",
+    val newProductBarcode: String = "",
 ) {
     val requiresAttention: Boolean
-        get() = productId.isBlank() || (originallyUncertain && !uncertainMatchAcknowledged)
+        get() = if (isNewProduct) {
+            newProductName.isBlank()
+        } else {
+            productId.isBlank() || (originallyUncertain && !uncertainMatchAcknowledged)
+        }
 }
 
 data class InvoiceExtractionUiState(
     val isModuleCompiledIn: Boolean = false,
     val isBackendEnabled: Boolean = false,
+    val isLocalOcrEnabled: Boolean = true,
+    val isAiFallbackEnabled: Boolean = true,
     val isSheetOpen: Boolean = false,
     val step: InvoiceExtractionStep = InvoiceExtractionStep.CAPTURE_OR_DRAFTS,
     val isLoadingStatus: Boolean = false,
@@ -99,6 +115,11 @@ data class InvoiceExtractionUiState(
     val rawOcrText: String = "",
     val showRawOcrText: Boolean = false,
     val sourceFileName: String = "",
+    val templateId: String? = null,
+    val mathVerified: Boolean = false,
+    val mathDiscrepancy: BigDecimal? = null,
+    val usedAiFallback: Boolean = false,
+    val aiFallbackNote: String? = null,
     val supplierId: String? = null,
     val supplierName: String = "",
     val supplierGstin: String = "",
@@ -108,6 +129,7 @@ data class InvoiceExtractionUiState(
     val documentClassification: String = PurchaseDocumentClassifications.UNBILLED,
     val freightText: String = "0",
     val purchaseDiscountText: String = "0",
+    val otherAdjustmentsText: String = "0",
     val printedBillTotalText: String = "",
     val amountPaidText: String = "0",
     val paymentMode: String = SupplierPaymentModes.CREDIT,
@@ -121,7 +143,7 @@ data class InvoiceExtractionUiState(
     val error: ApiError? = null,
 ) {
     val isAvailable: Boolean
-        get() = isModuleCompiledIn && isBackendEnabled
+        get() = isModuleCompiledIn && isBackendEnabled && isLocalOcrEnabled
 
     val pendingDraftCount: Int
         get() = drafts.count {
@@ -135,7 +157,9 @@ class InvoiceExtractionViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val extractionRepo: InvoiceExtractionRepository,
     private val catalogueRepo: CatalogueAndInventoryRepository,
+    private val barcodeRepo: BarcodeRepository,
     private val suppliersRepo: SuppliersAndPurchasesRepository,
+    private val ocrPreferences: OcrPreferences,
     private val sessionVault: SessionVault,
     private val networkMonitor: NetworkMonitor,
     private val clockProvider: ClockProvider,
@@ -146,6 +170,8 @@ class InvoiceExtractionViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         InvoiceExtractionUiState(
             isModuleCompiledIn = ocrBridge.isModulePresent,
+            isLocalOcrEnabled = ocrPreferences.load().enableInvoiceOcr,
+            isAiFallbackEnabled = ocrPreferences.load().enableOnDeviceAiFallback,
             isOnline = networkMonitor.isOnline.value,
             purchaseDate = todayIso(),
         ),
@@ -159,6 +185,16 @@ class InvoiceExtractionViewModel @Inject constructor(
         viewModelScope.launch {
             networkMonitor.isOnline.collect { online ->
                 _uiState.update { it.copy(isOnline = online) }
+            }
+        }
+        viewModelScope.launch {
+            ocrPreferences.flags.collect { flags ->
+                _uiState.update {
+                    it.copy(
+                        isLocalOcrEnabled = flags.enableInvoiceOcr,
+                        isAiFallbackEnabled = flags.enableOnDeviceAiFallback,
+                    )
+                }
             }
         }
         refreshAvailabilityAndDrafts()
@@ -277,7 +313,12 @@ class InvoiceExtractionViewModel @Inject constructor(
             _uiState.update { it.copy(isExtracting = true, error = null, sourceFileName = fileName) }
             val candidates = buildCatalogueCandidates(gen)
             val extraction = runCatching {
-                ocrBridge.extractInvoice(bytes, canonicalMime, candidates)
+                ocrBridge.extractInvoice(
+                    fileBytes = bytes,
+                    mimeType = canonicalMime,
+                    catalogue = candidates,
+                    allowAiFallback = _uiState.value.isAiFallbackEnabled,
+                )
             }.getOrElse { ex ->
                 _uiState.update {
                     it.copy(
@@ -289,18 +330,27 @@ class InvoiceExtractionViewModel @Inject constructor(
             }
 
             if (!networkMonitor.isOnline.value) {
+                val docClass = extraction.documentClassification?.takeIf { it in PurchaseDocumentClassifications.all }
+                    ?: if (!extraction.supplierInvoiceNo.isNullOrBlank()) PurchaseDocumentClassifications.INVOICED else PurchaseDocumentClassifications.UNBILLED
                 _uiState.update {
                     it.copy(
                         isExtracting = false,
                         localPreviewOnly = extraction,
                         rawOcrText = extraction.rawOcrText,
+                        templateId = extraction.templateId,
+                        mathVerified = extraction.mathVerified,
+                        mathDiscrepancy = extraction.mathDiscrepancy,
+                        usedAiFallback = extraction.usedAiFallback,
+                        aiFallbackNote = extraction.aiFallbackNote,
                         supplierName = extraction.supplierName.orEmpty(),
                         supplierGstin = extraction.supplierGstin.orEmpty(),
                         supplierPhone = extraction.supplierPhone.orEmpty(),
                         supplierInvoiceNo = extraction.supplierInvoiceNo.orEmpty(),
                         purchaseDate = extraction.purchaseDateIso ?: todayIso(),
+                        documentClassification = docClass,
                         freightText = extraction.freight?.toPlainString() ?: "0",
                         purchaseDiscountText = extraction.purchaseDiscount?.toPlainString() ?: "0",
+                        otherAdjustmentsText = extraction.otherAdjustments?.toPlainString() ?: "0",
                         printedBillTotalText = extraction.printedBillTotal?.toPlainString().orEmpty(),
                         lines = extraction.lines.map(::toReviewLine),
                         error = ApiError(
@@ -359,11 +409,12 @@ class InvoiceExtractionViewModel @Inject constructor(
         }
 
         val invoiceNo = draft.supplierInvoiceNo ?: extracted?.supplierInvoiceNo ?: fallbackInvoiceNo.orEmpty()
-        val classification = if (invoiceNo.isNotBlank()) {
-            PurchaseDocumentClassifications.INVOICED
-        } else {
-            PurchaseDocumentClassifications.UNBILLED
-        }
+        val classification = extracted?.documentClassification?.takeIf { it in PurchaseDocumentClassifications.all }
+            ?: if (invoiceNo.isNotBlank()) {
+                PurchaseDocumentClassifications.INVOICED
+            } else {
+                PurchaseDocumentClassifications.UNBILLED
+            }
         val lines = extracted?.lines.orEmpty().map { l ->
             ExtractedReviewLineDraft(
                 sourceLineNumber = l.lineNumber,
@@ -382,6 +433,8 @@ class InvoiceExtractionViewModel @Inject constructor(
                 lineDiscountText = l.lineDiscount?.toPlainString() ?: "0",
                 hsnCode = l.hsnCode.orEmpty(),
                 gstRateText = l.gstRate?.stripTrailingZeros()?.toPlainString() ?: "0",
+                isTaxCreditable = l.isTaxCreditable ?: (classification != PurchaseDocumentClassifications.UNBILLED),
+                mrpText = l.mrp?.toPlainString().orEmpty(),
             )
         }.ifEmpty {
             listOf(ExtractedReviewLineDraft(matchStatus = "UNMATCHED", originallyUncertain = true))
@@ -400,6 +453,11 @@ class InvoiceExtractionViewModel @Inject constructor(
                 step = targetStep,
                 sourceFileName = draft.sourceAttachment?.originalFileName.orEmpty(),
                 rawOcrText = draft.rawOcrText.orEmpty(),
+                templateId = extracted?.templateId,
+                mathVerified = extracted?.mathVerified == true,
+                mathDiscrepancy = extracted?.mathDiscrepancy,
+                usedAiFallback = extracted?.usedAiFallback == true,
+                aiFallbackNote = extracted?.aiFallbackNote,
                 supplierName = draft.supplierName ?: extracted?.supplierName.orEmpty(),
                 supplierGstin = extracted?.supplierGstin.orEmpty(),
                 supplierPhone = extracted?.supplierPhone.orEmpty(),
@@ -408,6 +466,7 @@ class InvoiceExtractionViewModel @Inject constructor(
                 documentClassification = classification,
                 freightText = extracted?.freight?.toPlainString() ?: "0",
                 purchaseDiscountText = extracted?.purchaseDiscount?.toPlainString() ?: "0",
+                otherAdjustmentsText = extracted?.otherAdjustments?.toPlainString() ?: "0",
                 printedBillTotalText = extracted?.printedBillTotal?.toPlainString().orEmpty(),
                 lines = lines,
                 humanConfirmedChecked = false,
@@ -449,6 +508,7 @@ class InvoiceExtractionViewModel @Inject constructor(
         updateLine(localId) { line ->
             val changed = line.productId != product.id
             line.copy(
+                isNewProduct = false,
                 productId = product.id,
                 productName = product.name,
                 productVariantId = null,
@@ -470,19 +530,40 @@ class InvoiceExtractionViewModel @Inject constructor(
         }
     }
 
+    fun toggleNewProductForLine(localId: String, enabled: Boolean) {
+        updateLine(localId) { line ->
+            if (enabled) {
+                line.copy(
+                    isNewProduct = true,
+                    newProductName = line.newProductName.ifBlank { line.rawDescription },
+                    uncertainMatchAcknowledged = true,
+                )
+            } else {
+                line.copy(isNewProduct = false)
+            }
+        }
+    }
+
     fun saveReview() {
         val state = _uiState.value
         val draft = state.activeDraft ?: return
         if (state.isSubmitting) return
 
-        val missingLine = state.lines.firstOrNull { it.productId.isBlank() }
-        if (missingLine != null) {
+        val missingNewName = state.lines.firstOrNull { it.isNewProduct && it.newProductName.isBlank() }
+        if (missingNewName != null) {
             _uiState.update {
-                it.copy(error = ApiError("invalid_product_id", "Match every line to a product before saving review."))
+                it.copy(error = ApiError("invalid_inline_product", "Enter a product name for every new product line before saving review."))
             }
             return
         }
-        val unackLine = state.lines.firstOrNull { it.originallyUncertain && !it.uncertainMatchAcknowledged }
+        val missingLine = state.lines.firstOrNull { !it.isNewProduct && it.productId.isBlank() }
+        if (missingLine != null) {
+            _uiState.update {
+                it.copy(error = ApiError("invalid_product_id", "Match every line to a product or toggle New product before saving review."))
+            }
+            return
+        }
+        val unackLine = state.lines.firstOrNull { !it.isNewProduct && it.originallyUncertain && !it.uncertainMatchAcknowledged }
         if (unackLine != null) {
             _uiState.update {
                 it.copy(error = ApiError("extraction_uncertain_match_unacknowledged", "Acknowledge or re-match every uncertain line before saving review."))
@@ -495,9 +576,30 @@ class InvoiceExtractionViewModel @Inject constructor(
             val rate = l.purchaseRateText.trim().toBigDecimalOrNull() ?: return@mapNotNull null
             val discount = l.lineDiscountText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: return@mapNotNull null
             val gst = l.gstRateText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: return@mapNotNull null
+            val newProductInput = if (l.isNewProduct) {
+                val sellPrice = l.newProductSellPriceText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: return@mapNotNull null
+                val mrp = l.mrpText.trim().takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull() ?: return@mapNotNull null }
+                val exchangePrice = l.newProductExchangePriceText.trim().takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull() ?: return@mapNotNull null }
+                ReviewedInvoiceLineInputNewProduct(
+                    name = l.newProductName.trim(),
+                    category = l.newProductCategory.trim().takeIf { it.isNotEmpty() },
+                    sellPrice = sellPrice,
+                    mrp = mrp,
+                    exchangePrice = exchangePrice,
+                    gstRate = gst,
+                    isTaxable = gst > BigDecimal.ZERO,
+                    hsnCode = l.hsnCode.trim().takeIf { it.isNotEmpty() },
+                    barcode = l.newProductBarcode.trim().takeIf { it.isNotEmpty() },
+                    unitOfMeasure = l.unit.trim().takeIf { it.isNotEmpty() },
+                    allowDecimalQty = qty.stripTrailingZeros().scale() > 0,
+                    isSerialized = false,
+                )
+            } else {
+                null
+            }
             buildReviewedInvoiceLineInput(
-                productId = l.productId,
-                productVariantId = l.productVariantId,
+                productId = if (l.isNewProduct) null else l.productId,
+                productVariantId = if (l.isNewProduct) null else l.productVariantId,
                 qty = qty,
                 purchaseRate = rate,
                 lineDiscount = discount,
@@ -507,10 +609,11 @@ class InvoiceExtractionViewModel @Inject constructor(
                 unit = l.unit,
                 sourceLineNumber = l.sourceLineNumber,
                 uncertainMatchAcknowledged = l.uncertainMatchAcknowledged,
+                newProduct = newProductInput,
             )
         }
         if (lineInputs.size != state.lines.size) {
-            _uiState.update { it.copy(error = ApiError("invalid_number", "Check quantity, rate, discount, and GST values.")) }
+            _uiState.update { it.copy(error = ApiError("invalid_number", "Check quantity, rate, discount, MRP, and GST values.")) }
             return
         }
 
@@ -534,6 +637,7 @@ class InvoiceExtractionViewModel @Inject constructor(
             documentClassification = state.documentClassification,
             freight = state.freightText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: BigDecimal.ZERO,
             purchaseDiscount = state.purchaseDiscountText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: BigDecimal.ZERO,
+            otherAdjustments = state.otherAdjustmentsText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: BigDecimal.ZERO,
             printedBillTotal = state.printedBillTotalText.trim().takeIf { it.isNotEmpty() }?.toBigDecimalOrNull(),
             amountPaid = amountPaid,
             paymentMode = effectiveMode,
@@ -598,6 +702,11 @@ class InvoiceExtractionViewModel @Inject constructor(
                 )
             ) {
                 is AppResult.Success -> {
+                    catalogueRepo.syncProducts()
+                    draft.branchId?.takeIf { it.isNotBlank() }?.let { branch ->
+                        catalogueRepo.syncBranchInventory(branch)
+                        barcodeRepo.syncAllBarcodes(branch)
+                    }
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
@@ -716,6 +825,8 @@ class InvoiceExtractionViewModel @Inject constructor(
             lineDiscountText = l.lineDiscount?.toPlainString() ?: "0",
             hsnCode = l.hsnCode.orEmpty(),
             gstRateText = l.gstRate?.stripTrailingZeros()?.toPlainString() ?: "0",
+            isTaxCreditable = l.isTaxCreditable,
+            mrpText = l.mrp?.toPlainString().orEmpty(),
         )
 
     private fun todayIso(): String =

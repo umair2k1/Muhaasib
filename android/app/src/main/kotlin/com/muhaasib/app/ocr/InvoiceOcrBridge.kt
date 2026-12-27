@@ -31,6 +31,8 @@ data class OcrExtractedLine(
     val hsnCode: String? = null,
     val gstRate: BigDecimal? = null,
     val unit: String? = null,
+    val mrp: BigDecimal? = null,
+    val isTaxCreditable: Boolean = true,
 )
 
 data class OcrExtractionResult(
@@ -44,10 +46,25 @@ data class OcrExtractionResult(
     val supplierPhone: String? = null,
     val supplierInvoiceNo: String? = null,
     val purchaseDateIso: String? = null,
+    val documentClassification: String? = null,
     val freight: BigDecimal? = null,
     val purchaseDiscount: BigDecimal? = null,
+    val otherAdjustments: BigDecimal? = null,
     val printedBillTotal: BigDecimal? = null,
+    val templateId: String? = null,
+    val mathVerified: Boolean = false,
+    val mathDiscrepancy: BigDecimal? = null,
+    val usedAiFallback: Boolean = false,
+    val aiFallbackNote: String? = null,
     val lines: List<OcrExtractedLine> = emptyList(),
+)
+
+data class OcrAiEligibilityInfo(
+    val moduleCompiledIn: Boolean,
+    val ramEligible: Boolean,
+    val availability: String,
+    val totalRamGbDisplay: String,
+    val message: String,
 )
 
 /**
@@ -61,5 +78,8 @@ interface InvoiceOcrBridge {
         fileBytes: ByteArray,
         mimeType: String,
         catalogue: List<OcrCatalogueItem>,
+        allowAiFallback: Boolean = false,
     ): OcrExtractionResult
+
+    suspend fun checkAiEligibility(): OcrAiEligibilityInfo
 }

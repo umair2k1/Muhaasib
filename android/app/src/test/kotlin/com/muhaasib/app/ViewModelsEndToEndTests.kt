@@ -460,7 +460,7 @@ class ViewModelsEndToEndTests {
         authRepo.reloadSessionState()
         server.enqueue(MockResponse().setResponseCode(403).setBody("""{"code":"forbidden","title":"Owner role required."}"""))
 
-        val vm = track(SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context)))
+        val vm = track(SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context), com.muhaasib.app.ocr.OcrPreferences(context)))
         vm.loadDevices()
         val state = vm.uiState.awaitState { !it.isLoadingDevices && it.error != null }
         assertEquals("forbidden", state.error?.code)
@@ -1455,7 +1455,7 @@ class ViewModelsEndToEndTests {
                     }
                 }
             }
-            val settingsVm = track(SettingsViewModel(authRepo, trackingDeviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context)))
+            val settingsVm = track(SettingsViewModel(authRepo, trackingDeviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context), com.muhaasib.app.ocr.OcrPreferences(context)))
             try {
                 withTimeout(5_000) { firstDeviceLoadEntered.await() }
                 settingsVm.approveDevice(
@@ -2750,7 +2750,7 @@ class ViewModelsEndToEndTests {
         }
 
         val businessRepo = BusinessSettingsRepository(apiProvider, authRepo)
-        val vm = track(SettingsViewModel(authRepo, deviceRepo, businessRepo, databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context)))
+        val vm = track(SettingsViewModel(authRepo, deviceRepo, businessRepo, databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context), com.muhaasib.app.ocr.OcrPreferences(context)))
         val initial = vm.uiState.awaitState { it.shopProfile != null && it.managedBranches.isNotEmpty() }
         assertEquals("Old Traders", initial.shopProfile?.shopName)
 

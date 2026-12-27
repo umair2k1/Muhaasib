@@ -560,6 +560,126 @@ public class PurchaseExtractionDraftIntegrationTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task ReviewAndConfirm_WithInlineNewProduct_AtomicallyCreatesProductVariantAndBarcode()
+    {
+        var client = _enabledFactory.CreateClient();
+        var barcode = $"890{Random.Shared.NextInt64(1000000000, 9999999999)}";
+        var payload = new CreatePurchaseExtractionDraftPayload(
+            ExtractionSource: PurchaseExtractionSource.OnDeviceOcr,
+            ExtractionEngine: "mlkit-text-recognition-latin",
+            OnDeviceProcessed: true,
+            Extracted: new ExtractedInvoicePayload(
+                SupplierName: "Jain Corporation",
+                SupplierGstin: "27AALPJ3962F1ZK",
+                SupplierInvoiceNo: "JC-INLINE-01",
+                PurchaseDate: _today,
+                DocumentClassification: PurchaseDocumentClassification.Invoiced,
+                PrintedBillTotal: 607.51m,
+                TemplateId: "tally_a",
+                MathVerified: true,
+                MathDiscrepancy: 0m,
+                Lines:
+                [
+                    new ExtractedInvoiceLinePayload(
+                        LineNumber: 1,
+                        RawDescription: "LAOPALA NOVO CUP REGULAR",
+                        MatchStatus: ExtractionMatchStatus.Unmatched,
+                        MatchConfidencePercent: 0,
+                        IsUncertain: true,
+                        Qty: 3m,
+                        PurchaseRate: 317.80m,
+                        LineDiscount: 438.56m,
+                        HsnCode: "70134900",
+                        GstRate: 18m,
+                        Unit: "pcs",
+                        Mrp: 375.00m,
+                        IsTaxCreditable: true)
+                ]));
+
+        using var createReq = BuildCreateDraftRequest(_ownerToken, _branchAId, ValidPng, "tally.png", "image/png", payload);
+        var createRes = await client.SendAsync(createReq);
+        createRes.StatusCode.Should().Be(HttpStatusCode.OK, await createRes.Content.ReadAsStringAsync());
+        var draft = (await createRes.Content.ReadFromJsonAsync<PurchaseExtractionDraftDto>(JsonOpts))!;
+
+        var reviewBody = new
+        {
+            expectedRowVersion = draft.RowVersion,
+            reviewed = new
+            {
+                purchaseDate = _today,
+                supplierId = _supplierId,
+                supplierInvoiceNo = "JC-INLINE-01",
+                documentClassification = PurchaseDocumentClassification.Invoiced,
+                printedBillTotal = 607.51m,
+                lines = new[]
+                {
+                    new
+                    {
+                        productId = (Guid?)null,
+                        qty = 3m,
+                        purchaseRate = 317.80m,
+                        lineDiscount = 438.56m,
+                        hsnCode = "70134900",
+                        gstRate = 18m,
+                        isTaxCreditable = true,
+                        unit = "pcs",
+                        sourceLineNumber = 1,
+                        uncertainMatchAcknowledged = false,
+                        newProduct = new
+                        {
+                            name = "LAOPALA NOVO CUP REGULAR",
+                            category = (string?)null,
+                            sellPrice = 350.00m,
+                            mrp = 375.00m,
+                            exchangePrice = 300.00m,
+                            gstRate = 18m,
+                            isTaxable = true,
+                            hsnCode = "70134900",
+                            barcode,
+                            unitOfMeasure = "pcs",
+                            allowDecimalQty = false,
+                            isSerialized = false
+                        }
+                    }
+                }
+            }
+        };
+
+        using var reviewReq = AuthedJson(HttpMethod.Put, $"/api/purchases/extraction-drafts/{draft.Id}/review", _ownerToken, _branchAId, reviewBody);
+        var reviewRes = await client.SendAsync(reviewReq);
+        reviewRes.StatusCode.Should().Be(HttpStatusCode.OK, await reviewRes.Content.ReadAsStringAsync());
+        var reviewed = (await reviewRes.Content.ReadFromJsonAsync<PurchaseExtractionDraftDto>(JsonOpts))!;
+        reviewed.Status.Should().Be(PurchaseExtractionDraftStatus.ReviewedAwaitingConfirmation);
+        reviewed.ComputedTotalAmount.Should().Be(607.51m);
+
+        var confirmBody = new
+        {
+            humanConfirmed = true,
+            expectedRowVersion = reviewed.RowVersion,
+            confirmedLineCount = reviewed.LineCount,
+            confirmedTotalAmount = reviewed.ComputedTotalAmount!.Value
+        };
+        using var confirmReq = AuthedJson(HttpMethod.Post, $"/api/purchases/extraction-drafts/{draft.Id}/confirm", _ownerToken, _branchAId, confirmBody);
+        var confirmRes = await client.SendAsync(confirmReq);
+        confirmRes.StatusCode.Should().Be(HttpStatusCode.OK, await confirmRes.Content.ReadAsStringAsync());
+        var confirmed = (await confirmRes.Content.ReadFromJsonAsync<ConfirmPurchaseExtractionDraftResult>(JsonOpts))!;
+        confirmed.Draft.Status.Should().Be(PurchaseExtractionDraftStatus.ConfirmedPosted);
+        confirmed.PurchaseInvoice.Lines.Should().HaveCount(1);
+
+        var createdProductId = confirmed.PurchaseInvoice.Lines[0].ProductId;
+        await using var verifyDb = CreateOwnerDb();
+        var product = await verifyDb.Products.IgnoreQueryFilters().FirstOrDefaultAsync(p => p.Id == createdProductId);
+        product.Should().NotBeNull();
+        product!.Name.Should().Be("LAOPALA NOVO CUP REGULAR");
+        product.Category.Should().BeNull();
+        product.Mrp.Should().Be(375.00m);
+        product.ExchangePrice.Should().Be(300.00m);
+        product.SellPrice.Should().Be(350.00m);
+        (await verifyDb.Set<ProductBarcode>().IgnoreQueryFilters().AnyAsync(b => b.TenantId == _tenantId && b.ProductId == createdProductId && b.NormalizedBarcode == barcode))
+            .Should().BeTrue();
+    }
+
     private MuhaasibDbContext CreateOwnerDb()
     {
         var options = new DbContextOptionsBuilder<MuhaasibDbContext>()

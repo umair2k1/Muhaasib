@@ -35,6 +35,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     // Bundled on-device Latin text recognition model (zero cloud upload or Play Services download)
     implementation(libs.mlkit.text.recognition)
+    // On-device Gemini Nano via Android AICore / Hexagon NPU (zero APK bloat, gated by >=10 GB RAM)
+    implementation(libs.mlkit.genai.prompt)
+    implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

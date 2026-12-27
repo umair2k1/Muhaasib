@@ -33,6 +33,8 @@ data class ExtractedInvoiceLine(
     val gstRate: BigDecimal? = null,
     val lineTotal: BigDecimal? = null,
     val unit: String? = null,
+    val mrp: BigDecimal? = null,
+    val isTaxCreditable: Boolean = true,
 )
 
 data class MatchedInvoiceLine(
@@ -52,10 +54,17 @@ data class ParsedInvoiceHeader(
     val supplierPhone: String? = null,
     val supplierInvoiceNo: String? = null,
     val purchaseDateIso: String? = null,
+    val documentClassification: String? = null,
     val freight: BigDecimal? = null,
     val purchaseDiscount: BigDecimal? = null,
+    val otherAdjustments: BigDecimal? = null,
     val printedBillTotal: BigDecimal? = null,
     val lines: List<ExtractedInvoiceLine> = emptyList(),
+    val templateId: String? = null,
+    val mathVerified: Boolean = false,
+    val mathDiscrepancy: BigDecimal? = null,
+    val usedAiFallback: Boolean = false,
+    val aiFallbackNote: String? = null,
 )
 
 data class ExtractedInvoiceResult(

@@ -42,10 +42,43 @@ public sealed class ReviewPurchaseExtractionDraftValidator : AbstractValidator<R
 
         RuleForEach(x => x.Reviewed.Lines).ChildRules(line =>
         {
+            line.RuleFor(l => l)
+                .Must(l => (l.ProductId.HasValue && l.ProductId.Value != Guid.Empty) ^ (l.NewProduct is not null))
+                .WithErrorCode("invalid_inline_product")
+                .WithMessage("Each reviewed line must specify either an existing ProductId or a NewProduct object, not both.");
             line.RuleFor(l => l.ProductId)
-                .NotEmpty()
+                .Must(id => !id.HasValue || id.Value != Guid.Empty)
                 .WithErrorCode("invalid_product_id")
-                .WithMessage("Every reviewed line must be matched to a product.");
+                .WithMessage("Product ID cannot be empty.");
+            line.When(l => l.NewProduct is not null, () =>
+            {
+                line.RuleFor(l => l.NewProduct!.Name)
+                    .NotEmpty()
+                    .WithErrorCode("invalid_inline_product")
+                    .WithMessage("New product name is required.");
+                line.RuleFor(l => l.NewProduct!.Category)
+                    .Must(c => c!.Trim().Length <= 100)
+                    .WithErrorCode("invalid_product_category")
+                    .When(l => !string.IsNullOrWhiteSpace(l.NewProduct!.Category));
+                line.RuleFor(l => l.NewProduct!.SellPrice)
+                    .GreaterThanOrEqualTo(0m)
+                    .WithErrorCode("invalid_sell_price");
+                line.RuleFor(l => l.NewProduct!.Mrp)
+                    .GreaterThanOrEqualTo(0m)
+                    .WithErrorCode("invalid_mrp")
+                    .When(l => l.NewProduct!.Mrp.HasValue);
+                line.RuleFor(l => l.NewProduct!.ExchangePrice)
+                    .GreaterThanOrEqualTo(0m)
+                    .WithErrorCode("invalid_exchange_price")
+                    .When(l => l.NewProduct!.ExchangePrice.HasValue);
+                line.RuleFor(l => l.NewProduct!.GstRate)
+                    .InclusiveBetween(0m, 100m)
+                    .WithErrorCode("invalid_gst_rate");
+                line.RuleFor(l => l.NewProduct!.Barcode)
+                    .MaximumLength(64)
+                    .WithErrorCode("invalid_barcode_value")
+                    .When(l => !string.IsNullOrWhiteSpace(l.NewProduct!.Barcode));
+            });
             line.RuleFor(l => l.ProductVariantId)
                 .Must(id => !id.HasValue || id.Value != Guid.Empty)
                 .WithErrorCode("invalid_variant_id");
@@ -139,16 +172,20 @@ public sealed class ReviewPurchaseExtractionDraftHandler
             supplierGstin ??= supplier.Gstin;
         }
 
-        var productIds = reviewed.Lines.Select(l => l.ProductId).Distinct().ToList();
-        var existingProductIds = await _db.Set<Product>().AsNoTracking()
-            .Where(p => p.TenantId == _scope.TenantId && productIds.Contains(p.Id))
-            .Select(p => p.Id)
-            .ToListAsync(ct);
-        var missingProduct = productIds.Except(existingProductIds).FirstOrDefault();
-        if (missingProduct != Guid.Empty)
-            throw new DomainValidationException("product_not_found", $"Product '{missingProduct}' was not found.");
+        var existingProductLines = reviewed.Lines.Where(l => l.NewProduct is null).ToList();
+        var productIds = existingProductLines.Select(l => l.ProductId!.Value).Distinct().ToList();
+        if (productIds.Count > 0)
+        {
+            var existingProductIds = await _db.Set<Product>().AsNoTracking()
+                .Where(p => p.TenantId == _scope.TenantId && productIds.Contains(p.Id))
+                .Select(p => p.Id)
+                .ToListAsync(ct);
+            var missingProduct = productIds.Except(existingProductIds).FirstOrDefault();
+            if (missingProduct != Guid.Empty)
+                throw new DomainValidationException("product_not_found", $"Product '{missingProduct}' was not found.");
+        }
 
-        var variantIds = reviewed.Lines.Where(l => l.ProductVariantId.HasValue).Select(l => l.ProductVariantId!.Value).Distinct().ToList();
+        var variantIds = existingProductLines.Where(l => l.ProductVariantId.HasValue).Select(l => l.ProductVariantId!.Value).Distinct().ToList();
         if (variantIds.Count > 0)
         {
             var existingVariants = await _db.Set<ProductVariant>().AsNoTracking()
@@ -156,9 +193,9 @@ public sealed class ReviewPurchaseExtractionDraftHandler
                 .Select(v => new { v.Id, v.ProductId })
                 .ToDictionaryAsync(v => v.Id, v => v.ProductId, ct);
 
-            foreach (var line in reviewed.Lines.Where(l => l.ProductVariantId.HasValue))
+            foreach (var line in existingProductLines.Where(l => l.ProductVariantId.HasValue))
             {
-                if (!existingVariants.TryGetValue(line.ProductVariantId!.Value, out var ownerProductId) || ownerProductId != line.ProductId)
+                if (!existingVariants.TryGetValue(line.ProductVariantId!.Value, out var ownerProductId) || ownerProductId != line.ProductId!.Value)
                 {
                     throw new DomainValidationException(
                         "variant_not_found",
@@ -174,18 +211,46 @@ public sealed class ReviewPurchaseExtractionDraftHandler
         for (var i = 0; i < reviewed.Lines.Count; i++)
         {
             var line = reviewed.Lines[i];
-            var converted = await UomResolutionHelper.ConvertToBaseAsync(
-                _db, _scope.TenantId, line.ProductId, line.ProductVariantId,
-                line.Qty, line.Unit, allowZero: false, fieldName: $"Line {i + 1} quantity", ct: ct);
+            QuantityConversionResult converted;
+            Guid specProductId;
+            Guid? specVariantId;
+            decimal specGstRate = line.GstRate;
+            string? specHsn = line.HsnCode;
+
+            if (line.NewProduct is not null)
+            {
+                var np = line.NewProduct;
+                var effectiveUom = new EffectiveUom(
+                    UnitOfMeasure.Normalize(np.UnitOfMeasure ?? line.Unit),
+                    np.AllowDecimalQty);
+                converted = QuantityRules.ConvertToBase(
+                    line.Qty,
+                    line.Unit,
+                    effectiveUom,
+                    allowZero: false,
+                    fieldName: $"Line {i + 1} quantity");
+                specProductId = Guid.NewGuid(); // Transient placeholder for preview allocation only; real Product.Id is created atomically on confirm.
+                specVariantId = null;
+                specGstRate = line.GstRate > 0m ? line.GstRate : np.GstRate;
+                specHsn = !string.IsNullOrWhiteSpace(line.HsnCode) ? line.HsnCode : np.HsnCode;
+            }
+            else
+            {
+                specProductId = line.ProductId!.Value;
+                specVariantId = line.ProductVariantId;
+                converted = await UomResolutionHelper.ConvertToBaseAsync(
+                    _db, _scope.TenantId, specProductId, specVariantId,
+                    line.Qty, line.Unit, allowZero: false, fieldName: $"Line {i + 1} quantity", ct: ct);
+            }
 
             lineSpecs.Add(new PurchaseInvoiceLineSpec(
-                line.ProductId,
-                line.ProductVariantId,
+                specProductId,
+                specVariantId,
                 converted.BaseQty,
                 line.PurchaseRate,
                 line.LineDiscount,
-                line.HsnCode,
-                line.GstRate,
+                specHsn,
+                specGstRate,
                 line.IsTaxCreditable));
         }
 
@@ -292,7 +357,8 @@ public sealed class ReviewPurchaseExtractionDraftHandler
         {
             if (line.SourceLineNumber.HasValue && uncertainByLine.TryGetValue(line.SourceLineNumber.Value, out var orig))
             {
-                var changedBinding = orig.MatchedProductId != line.ProductId
+                var changedBinding = line.NewProduct is not null
+                    || orig.MatchedProductId != line.ProductId
                     || orig.MatchedProductVariantId != line.ProductVariantId;
                 if (!changedBinding && !line.UncertainMatchAcknowledged)
                 {
@@ -301,7 +367,7 @@ public sealed class ReviewPurchaseExtractionDraftHandler
                         $"Extracted line {orig.LineNumber} was flagged as uncertain ({orig.MatchStatus}). Re-match it or acknowledge it explicitly during review.");
                 }
             }
-            else if (!line.SourceLineNumber.HasValue && !line.UncertainMatchAcknowledged)
+            else if (!line.SourceLineNumber.HasValue && !line.UncertainMatchAcknowledged && line.NewProduct is null)
             {
                 var matchingUncertain = uncertainByLine.Values.FirstOrDefault(u =>
                     u.MatchedProductId.HasValue

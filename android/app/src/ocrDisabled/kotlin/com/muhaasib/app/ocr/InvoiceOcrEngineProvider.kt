@@ -4,7 +4,7 @@ import android.content.Context
 
 /**
  * Fallback binding compiled when `-Pmuhaasib.enableInvoiceOcr=false`.
- * Excludes `:feature-invoice-ocr` and ML Kit Text Recognition completely from the APK.
+ * Excludes `:feature-invoice-ocr`, ML Kit Text Recognition, and GenAI completely from the APK.
  */
 object InvoiceOcrEngineProvider {
     fun create(@Suppress("UNUSED_PARAMETER") context: Context): InvoiceOcrBridge = DisabledBridge
@@ -16,8 +16,17 @@ object InvoiceOcrEngineProvider {
             fileBytes: ByteArray,
             mimeType: String,
             catalogue: List<OcrCatalogueItem>,
+            allowAiFallback: Boolean,
         ): OcrExtractionResult {
             throw IllegalStateException("Invoice OCR module is excluded from this build.")
         }
+
+        override suspend fun checkAiEligibility(): OcrAiEligibilityInfo = OcrAiEligibilityInfo(
+            moduleCompiledIn = false,
+            ramEligible = false,
+            availability = "MODULE_DISABLED",
+            totalRamGbDisplay = "",
+            message = "Invoice OCR module is excluded from this build.",
+        )
     }
 }

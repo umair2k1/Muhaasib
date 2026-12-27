@@ -35,7 +35,9 @@ object InvoiceTextParser {
         RegexOption.IGNORE_CASE,
     )
 
-    fun parse(rawText: String): ParsedInvoiceHeader {
+    fun parse(rawText: String): ParsedInvoiceHeader = parsePlainText(rawText)
+
+    fun parsePlainText(rawText: String): ParsedInvoiceHeader {
         val normalizedLines = rawText
             .lineSequence()
             .map { it.trim().replace(Regex("""\s+"""), " ") }
@@ -50,7 +52,7 @@ object InvoiceTextParser {
         val supplierGstin = gstinRegex.find(fullText.uppercase())?.groupValues?.getOrNull(1)
         val supplierInvoiceNo = invoiceNoRegex.find(fullText)?.groupValues?.getOrNull(1)?.trim()
         val supplierPhone = phoneRegex.find(fullText)?.groupValues?.getOrNull(1)
-        val purchaseDateIso = extractDateIso(fullText)
+        val purchaseDateIso = InvoiceTemplates.extractDateIso(fullText) ?: extractDateIso(fullText)
         val supplierName = extractSupplierName(normalizedLines)
 
         var freight: BigDecimal? = null

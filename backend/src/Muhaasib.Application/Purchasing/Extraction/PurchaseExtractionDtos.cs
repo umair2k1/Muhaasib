@@ -54,7 +54,9 @@ public sealed record ExtractedInvoiceLinePayload(
     decimal? LineDiscount = null,
     string? HsnCode = null,
     decimal? GstRate = null,
-    string? Unit = null);
+    string? Unit = null,
+    decimal? Mrp = null,
+    bool? IsTaxCreditable = null);
 
 public sealed record ExtractedInvoicePayload(
     string? SupplierName = null,
@@ -68,7 +70,12 @@ public sealed record ExtractedInvoicePayload(
     decimal? NonCreditableTax = null,
     decimal? OtherAdjustments = null,
     decimal? PrintedBillTotal = null,
-    IReadOnlyList<ExtractedInvoiceLinePayload>? Lines = null);
+    IReadOnlyList<ExtractedInvoiceLinePayload>? Lines = null,
+    string? TemplateId = null,
+    bool MathVerified = false,
+    decimal? MathDiscrepancy = null,
+    bool UsedAiFallback = false,
+    string? AiFallbackNote = null);
 
 public sealed record CreatePurchaseExtractionDraftPayload(
     string ExtractionSource,
@@ -79,7 +86,7 @@ public sealed record CreatePurchaseExtractionDraftPayload(
     string? RawOcrText = null);
 
 public sealed record ReviewedInvoiceLineInput(
-    Guid ProductId,
+    Guid? ProductId,
     decimal Qty,
     decimal PurchaseRate,
     Guid? ProductVariantId = null,
@@ -90,7 +97,8 @@ public sealed record ReviewedInvoiceLineInput(
     IReadOnlyList<string>? Imeis = null,
     string? Unit = null,
     int? SourceLineNumber = null,
-    bool UncertainMatchAcknowledged = false);
+    bool UncertainMatchAcknowledged = false,
+    InlineNewProductInput? NewProduct = null);
 
 public sealed record ReviewedInvoicePayload(
     DateOnly PurchaseDate,

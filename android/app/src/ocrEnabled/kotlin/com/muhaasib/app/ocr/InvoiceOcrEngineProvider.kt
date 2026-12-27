@@ -6,8 +6,8 @@ import com.muhaasib.ocr.MlKitInvoiceOcrEngine
 
 /**
  * Active binding compiled ONLY when `muhaasib.enableInvoiceOcr=true` (default).
- * Delegates all image/PDF text extraction and catalogue matching to `:feature-invoice-ocr`
- * strictly on-device.
+ * Delegates all image/PDF text extraction, template parsing, optional NPU AI fallback,
+ * and catalogue matching to `:feature-invoice-ocr` strictly on-device.
  */
 object InvoiceOcrEngineProvider {
     fun create(context: Context): InvoiceOcrBridge = ActiveMlKitBridge(context.applicationContext)
@@ -21,6 +21,7 @@ object InvoiceOcrEngineProvider {
             fileBytes: ByteArray,
             mimeType: String,
             catalogue: List<OcrCatalogueItem>,
+            allowAiFallback: Boolean,
         ): OcrExtractionResult {
             val candidates = catalogue.map { item ->
                 CatalogueCandidate(
@@ -36,7 +37,7 @@ object InvoiceOcrEngineProvider {
                     unitOfMeasure = item.unitOfMeasure,
                 )
             }
-            val result = engine.extractInvoice(fileBytes, mimeType, candidates)
+            val result = engine.extractInvoice(fileBytes, mimeType, candidates, allowAiFallback = allowAiFallback)
             return OcrExtractionResult(
                 engineName = result.engineName,
                 engineVersion = result.engineVersion,
@@ -48,9 +49,16 @@ object InvoiceOcrEngineProvider {
                 supplierPhone = result.header.supplierPhone,
                 supplierInvoiceNo = result.header.supplierInvoiceNo,
                 purchaseDateIso = result.header.purchaseDateIso,
+                documentClassification = result.header.documentClassification,
                 freight = result.header.freight,
                 purchaseDiscount = result.header.purchaseDiscount,
+                otherAdjustments = result.header.otherAdjustments,
                 printedBillTotal = result.header.printedBillTotal,
+                templateId = result.header.templateId,
+                mathVerified = result.header.mathVerified,
+                mathDiscrepancy = result.header.mathDiscrepancy,
+                usedAiFallback = result.header.usedAiFallback,
+                aiFallbackNote = result.header.aiFallbackNote,
                 lines = result.matchedLines.map { m ->
                     OcrExtractedLine(
                         lineNumber = m.extracted.lineNumber,
@@ -68,8 +76,21 @@ object InvoiceOcrEngineProvider {
                         hsnCode = m.extracted.hsnCode,
                         gstRate = m.extracted.gstRate,
                         unit = m.extracted.unit,
+                        mrp = m.extracted.mrp,
+                        isTaxCreditable = m.extracted.isTaxCreditable,
                     )
                 },
+            )
+        }
+
+        override suspend fun checkAiEligibility(): OcrAiEligibilityInfo {
+            val status = engine.checkAiStatus()
+            return OcrAiEligibilityInfo(
+                moduleCompiledIn = true,
+                ramEligible = status.availability != com.muhaasib.ocr.OnDeviceAiAvailability.LOW_RAM,
+                availability = status.availability.name,
+                totalRamGbDisplay = status.totalRamGbDisplay,
+                message = status.message,
             )
         }
     }

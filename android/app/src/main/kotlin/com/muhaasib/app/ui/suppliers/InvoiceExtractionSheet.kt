@@ -174,6 +174,7 @@ fun InvoiceExtractionHost(
         onRemoveLine = viewModel::removeLine,
         onUpdateLine = viewModel::updateLine,
         onAssignProduct = viewModel::assignProductToLine,
+        onToggleNewProduct = viewModel::toggleNewProductForLine,
         onSaveReview = viewModel::saveReview,
         onConfirmAndPost = viewModel::confirmAndPost,
         onOpenRejectDialog = viewModel::openRejectDialog,
@@ -233,6 +234,7 @@ fun InvoiceExtractionSheet(
     onRemoveLine: (String) -> Unit,
     onUpdateLine: (String, (ExtractedReviewLineDraft) -> ExtractedReviewLineDraft) -> Unit,
     onAssignProduct: (String, ProductCacheEntity) -> Unit,
+    onToggleNewProduct: (String, Boolean) -> Unit,
     onSaveReview: () -> Unit,
     onConfirmAndPost: () -> Unit,
     onOpenRejectDialog: () -> Unit,
@@ -314,6 +316,7 @@ fun InvoiceExtractionSheet(
                         onAddLine = onAddLine,
                         onRemoveLine = onRemoveLine,
                         onUpdateLine = onUpdateLine,
+                        onToggleNewProduct = onToggleNewProduct,
                         onOpenPicker = { pickerLineId = it },
                     )
                     InvoiceExtractionStep.CONFIRM_AND_POST -> ConfirmAndPostContent(
@@ -548,6 +551,7 @@ private fun ReviewAndEditContent(
     onAddLine: () -> Unit,
     onRemoveLine: (String) -> Unit,
     onUpdateLine: (String, (ExtractedReviewLineDraft) -> ExtractedReviewLineDraft) -> Unit,
+    onToggleNewProduct: (String, Boolean) -> Unit,
     onOpenPicker: (String) -> Unit,
 ) {
     var supplierExpanded by remember { mutableStateOf(false) }
@@ -557,6 +561,34 @@ private fun ReviewAndEditContent(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (state.templateId != null || state.usedAiFallback || state.mathVerified || state.mathDiscrepancy != null) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            state.templateId?.let { tid ->
+                StatusPill(text = tid.uppercase().replace('_', ' '), tone = StatusTone.INFO)
+            }
+            if (state.usedAiFallback) {
+                StatusPill(text = stringResource(R.string.ocr_ai_fallback_badge), tone = StatusTone.PRIMARY)
+            }
+            if (state.mathVerified) {
+                StatusPill(text = stringResource(R.string.ocr_math_verified_badge), tone = StatusTone.SUCCESS)
+            } else if (state.mathDiscrepancy != null) {
+                StatusPill(
+                    text = stringResource(R.string.ocr_math_mismatch_badge, Formatters.currency(state.mathDiscrepancy)),
+                    tone = StatusTone.WARNING,
+                )
+            }
+        }
+    }
+    if (!state.aiFallbackNote.isNullOrBlank()) {
+        Text(
+            text = state.aiFallbackNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     if (state.sourceFileName.isNotBlank()) {
         Text(
             text = stringResource(R.string.ocr_source_file_label, state.sourceFileName),
@@ -658,6 +690,8 @@ private fun ReviewAndEditContent(
     HorizontalDivider()
     state.lines.forEachIndexed { idx, line ->
         val tone = when {
+            line.isNewProduct && line.newProductName.isNotBlank() -> StatusTone.PRIMARY
+            line.isNewProduct -> StatusTone.ERROR
             line.productId.isBlank() -> StatusTone.ERROR
             line.originallyUncertain && !line.uncertainMatchAcknowledged -> StatusTone.WARNING
             line.originallyUncertain -> StatusTone.INFO
@@ -676,7 +710,14 @@ private fun ReviewAndEditContent(
                 ) {
                     Text(stringResource(R.string.suppliers_line_number, idx + 1), fontWeight = FontWeight.SemiBold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        StatusPill(text = "${line.matchStatus} ${line.matchConfidencePercent}%", tone = tone)
+                        StatusPill(
+                            text = if (line.isNewProduct) {
+                                stringResource(R.string.suppliers_auto_created_badge)
+                            } else {
+                                "${line.matchStatus} ${line.matchConfidencePercent}%"
+                            },
+                            tone = tone,
+                        )
                         if (state.lines.size > 1) {
                             IconButton(onClick = { onRemoveLine(line.localId) }, enabled = !busy) {
                                 Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
@@ -691,15 +732,89 @@ private fun ReviewAndEditContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(onClick = { onOpenPicker(line.localId) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = line.productName.ifBlank { stringResource(R.string.suppliers_pick_product) },
-                        modifier = Modifier.weight(1f),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = line.isNewProduct,
+                        enabled = !busy,
+                        onClick = { onToggleNewProduct(line.localId, !line.isNewProduct) },
+                        label = { Text(stringResource(R.string.suppliers_new_product_toggle)) },
                     )
+                    if (!line.isNewProduct) {
+                        OutlinedButton(
+                            onClick = { onOpenPicker(line.localId) },
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = line.productName.ifBlank { stringResource(R.string.suppliers_pick_product) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
                 }
-                if (line.originallyUncertain && line.productId.isNotBlank()) {
+                if (line.isNewProduct) {
+                    OutlinedTextField(
+                        value = line.newProductName,
+                        onValueChange = { v -> onUpdateLine(line.localId) { it.copy(newProductName = v) } },
+                        label = { Text(stringResource(R.string.suppliers_new_product_name_label)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = line.newProductCategory,
+                            onValueChange = { v -> onUpdateLine(line.localId) { it.copy(newProductCategory = v) } },
+                            label = { Text(stringResource(R.string.suppliers_new_product_category_label)) },
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = line.newProductBarcode,
+                            onValueChange = { v -> onUpdateLine(line.localId) { it.copy(newProductBarcode = v) } },
+                            label = { Text(stringResource(R.string.suppliers_new_product_barcode_label)) },
+                            singleLine = true,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = line.newProductSellPriceText,
+                            onValueChange = { v -> onUpdateLine(line.localId) { it.copy(newProductSellPriceText = v) } },
+                            label = { Text(stringResource(R.string.suppliers_new_product_sell_price_label)) },
+                            singleLine = true,
+                            enabled = !busy,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = line.mrpText,
+                            onValueChange = { v -> onUpdateLine(line.localId) { it.copy(mrpText = v) } },
+                            label = { Text(stringResource(R.string.ocr_line_mrp_label)) },
+                            singleLine = true,
+                            enabled = !busy,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = line.newProductExchangePriceText,
+                            onValueChange = { v -> onUpdateLine(line.localId) { it.copy(newProductExchangePriceText = v) } },
+                            label = { Text(stringResource(R.string.suppliers_new_product_exchange_price_label)) },
+                            singleLine = true,
+                            enabled = !busy,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                } else if (line.originallyUncertain && line.productId.isNotBlank()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = line.uncertainMatchAcknowledged,
@@ -728,6 +843,15 @@ private fun ReviewAndEditContent(
                         value = line.purchaseRateText,
                         onValueChange = { v -> onUpdateLine(line.localId) { it.copy(purchaseRateText = v) } },
                         label = { Text(stringResource(R.string.suppliers_rate_label)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = line.lineDiscountText,
+                        onValueChange = { v -> onUpdateLine(line.localId) { it.copy(lineDiscountText = v) } },
+                        label = { Text(stringResource(R.string.ocr_line_discount_label)) },
                         singleLine = true,
                         enabled = !busy,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -789,6 +913,14 @@ private fun ReviewAndEditContent(
             singleLine = true,
             enabled = !busy,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.weight(1f),
+        )
+        OutlinedTextField(
+            value = state.otherAdjustmentsText,
+            onValueChange = { v -> onUpdateHeader { it.copy(otherAdjustmentsText = v) } },
+            label = { Text(stringResource(R.string.ocr_other_adjustments_label)) },
+            singleLine = true,
+            enabled = !busy,
             modifier = Modifier.weight(1f),
         )
     }

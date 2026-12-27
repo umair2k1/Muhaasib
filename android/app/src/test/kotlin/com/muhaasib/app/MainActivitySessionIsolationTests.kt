@@ -225,7 +225,7 @@ class MainActivitySessionIsolationTests {
             CustomersViewModel::class.java -> CustomersViewModel(authRepo, customerRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler, com.muhaasib.app.data.repository.CashRepository(apiProvider)) as T
             SalesViewModel::class.java -> SalesViewModel(authRepo, salesRepo, paymentCoordinator, networkMonitor, outboxRepo, syncScheduler) as T
             InventoryViewModel::class.java -> InventoryViewModel(authRepo, catalogueRepo, outboxRepo, networkMonitor, barcodeRepo, com.muhaasib.app.data.repository.CategoriesRepository(apiProvider)) as T
-            SettingsViewModel::class.java -> SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context)) as T
+            SettingsViewModel::class.java -> SettingsViewModel(authRepo, deviceRepo, BusinessSettingsRepository(apiProvider, authRepo), databaseKeyManager, com.muhaasib.app.core.printing.PrinterPreferences(context), com.muhaasib.app.ocr.OcrPreferences(context)) as T
             ApprovalsViewModel::class.java -> ApprovalsViewModel(authRepo, ApprovalsRepository(apiProvider)) as T
             SyncQueueViewModel::class.java -> SyncQueueViewModel(authRepo, outboxRepo, syncScheduler, apiProvider, com.muhaasib.app.data.repository.CashRepository(apiProvider)) as T
             else -> throw IllegalArgumentException("Unexpected ViewModel: ${modelClass.name}")

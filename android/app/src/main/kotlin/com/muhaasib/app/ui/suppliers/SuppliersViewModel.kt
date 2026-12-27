@@ -9,7 +9,7 @@ import com.muhaasib.app.api.generated.models.FinancialAccountDto
 import com.muhaasib.app.api.generated.models.HsnReferenceItem
 import com.muhaasib.app.api.generated.models.ProductBarcodeDto
 import com.muhaasib.app.api.generated.models.PurchaseInvoiceLineInput
-import com.muhaasib.app.api.generated.models.PurchaseInvoiceLineInputNewProduct
+import com.muhaasib.app.api.generated.models.ReviewedInvoiceLineInputNewProduct
 import com.muhaasib.app.api.generated.models.ReturnLineInput
 import com.muhaasib.app.api.generated.models.StockInCommand
 import com.muhaasib.app.core.network.ApiError
@@ -1774,7 +1774,7 @@ class SuppliersViewModel @Inject constructor(
                     isTaxCreditable = line.isTaxCreditable,
                     imeis = imeis.takeIf { it.isNotEmpty() },
                     unit = unit,
-                    newProduct = PurchaseInvoiceLineInputNewProduct(
+                    newProduct = ReviewedInvoiceLineInputNewProduct(
                         name = line.newProductName.trim(),
                         category = line.newProductCategory.trim().takeIf { it.isNotEmpty() },
                         sellPrice = sellPrice,

@@ -2090,4 +2090,17 @@
     <string name="settings_smart_consumer_title">Smart Consumer खोज चालू करें (प्रायोगिक)</string>
     <string name="settings_smart_consumer_subtitle">डिफ़ॉल्ट रूप से बंद। यह एक अनौपचारिक GS1 India वेब एंडपॉइंट उपयोग करता है जिसे robots.txt में रोका गया है। इसके बंद या विफल होने पर भी ओपन डेटाबेस स्वतंत्र रूप से काम करते हैं।</string>
     <string name="settings_smart_consumer_saved">बारकोड खोज सेटिंग्स सहेजी गईं।</string>
+    <string name="settings_ocr_section">इनवॉइस OCR और ऑन-डिवाइस AI</string>
+    <string name="settings_ocr_enabled_title">इनवॉइस OCR चालू करें</string>
+    <string name="settings_ocr_enabled_subtitle">Tally, Marg, Busy, Vyapar, Bajaj/DMS और कैश/क्रेडिट मेमो के लिए ऑन-डिवाइस टेम्पलेट उपयोग करता है। स्कैन इनवॉइस छिपाने के लिए बंद करें।</string>
+    <string name="settings_ocr_ai_title">ऑन-डिवाइस AI फ़ॉलबैक (NPU)</string>
+    <string name="settings_ocr_ai_unavailable_module">इस बिल्ड में इनवॉइस OCR मॉड्यूल शामिल नहीं है।</string>
+    <string name="ocr_math_verified_badge">गणित सत्यापित</string>
+    <string name="ocr_math_mismatch_badge">गणित जाँचें: Δ %1$s</string>
+    <string name="ocr_ai_fallback_badge">ऑन-डिवाइस AI (NPU)</string>
+    <string name="ocr_other_adjustments_label">राउंड-ऑफ़ / पैकिंग</string>
+    <string name="ocr_line_mrp_label">MRP</string>
+    <string name="ocr_line_discount_label">लाइन छूट</string>
+    <string name="ocr_create_new_product_name_required">समीक्षा सहेजने से पहले हर नए उत्पाद का नाम लिखें।</string>
+    <string name="ocr_ai_status_checking">डिवाइस RAM और AICore की जाँच हो रही है…</string>
 </resources>

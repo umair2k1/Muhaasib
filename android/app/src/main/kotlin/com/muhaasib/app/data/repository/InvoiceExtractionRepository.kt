@@ -8,6 +8,7 @@ import com.muhaasib.app.api.generated.models.PurchaseExtractionDraftDto
 import com.muhaasib.app.api.generated.models.RejectPurchaseExtractionDraftBody
 import com.muhaasib.app.api.generated.models.ReviewPurchaseExtractionDraftBody
 import com.muhaasib.app.api.generated.models.ReviewedInvoiceLineInput
+import com.muhaasib.app.api.generated.models.ReviewedInvoiceLineInputNewProduct
 import com.muhaasib.app.api.generated.models.ReviewedInvoicePayload
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
@@ -53,6 +54,8 @@ data class ExtractedInvoiceLineJson(
     val hsnCode: String? = null,
     @Contextual val gstRate: BigDecimal? = null,
     val unit: String? = null,
+    @Contextual val mrp: BigDecimal? = null,
+    val isTaxCreditable: Boolean? = null,
 )
 
 @Serializable
@@ -69,6 +72,11 @@ data class ExtractedInvoiceJson(
     @Contextual val otherAdjustments: BigDecimal? = null,
     @Contextual val printedBillTotal: BigDecimal? = null,
     val lines: List<ExtractedInvoiceLineJson> = emptyList(),
+    val templateId: String? = null,
+    val mathVerified: Boolean = false,
+    @Contextual val mathDiscrepancy: BigDecimal? = null,
+    val usedAiFallback: Boolean = false,
+    val aiFallbackNote: String? = null,
 )
 
 @Serializable
@@ -164,9 +172,16 @@ class InvoiceExtractionRepository @Inject constructor(
                 supplierPhone = extraction.supplierPhone,
                 supplierInvoiceNo = extraction.supplierInvoiceNo,
                 purchaseDate = extraction.purchaseDateIso,
+                documentClassification = extraction.documentClassification,
                 freight = extraction.freight,
                 purchaseDiscount = extraction.purchaseDiscount,
+                otherAdjustments = extraction.otherAdjustments,
                 printedBillTotal = extraction.printedBillTotal,
+                templateId = extraction.templateId,
+                mathVerified = extraction.mathVerified,
+                mathDiscrepancy = extraction.mathDiscrepancy,
+                usedAiFallback = extraction.usedAiFallback,
+                aiFallbackNote = extraction.aiFallbackNote,
                 lines = extraction.lines.map { l ->
                     ExtractedInvoiceLineJson(
                         lineNumber = l.lineNumber,
@@ -184,6 +199,8 @@ class InvoiceExtractionRepository @Inject constructor(
                         hsnCode = l.hsnCode,
                         gstRate = l.gstRate,
                         unit = l.unit,
+                        mrp = l.mrp,
+                        isTaxCreditable = l.isTaxCreditable,
                     )
                 },
             ),
@@ -292,7 +309,7 @@ class InvoiceExtractionRepository @Inject constructor(
 }
 
 fun buildReviewedInvoiceLineInput(
-    productId: String,
+    productId: String? = null,
     qty: BigDecimal,
     purchaseRate: BigDecimal,
     productVariantId: String? = null,
@@ -303,11 +320,12 @@ fun buildReviewedInvoiceLineInput(
     unit: String? = null,
     sourceLineNumber: Int? = null,
     uncertainMatchAcknowledged: Boolean = false,
+    newProduct: ReviewedInvoiceLineInputNewProduct? = null,
 ): ReviewedInvoiceLineInput = ReviewedInvoiceLineInput(
-    productId = productId,
+    productId = if (newProduct != null) null else productId?.takeIf { it.isNotBlank() },
     qty = qty,
     purchaseRate = purchaseRate,
-    productVariantId = productVariantId?.takeIf { it.isNotBlank() },
+    productVariantId = if (newProduct != null) null else productVariantId?.takeIf { it.isNotBlank() },
     lineDiscount = lineDiscount,
     hsnCode = hsnCode?.trim()?.takeIf { it.isNotEmpty() },
     gstRate = gstRate,
@@ -315,4 +333,5 @@ fun buildReviewedInvoiceLineInput(
     unit = unit?.trim()?.takeIf { it.isNotEmpty() },
     sourceLineNumber = sourceLineNumber,
     uncertainMatchAcknowledged = uncertainMatchAcknowledged,
+    newProduct = newProduct,
 )

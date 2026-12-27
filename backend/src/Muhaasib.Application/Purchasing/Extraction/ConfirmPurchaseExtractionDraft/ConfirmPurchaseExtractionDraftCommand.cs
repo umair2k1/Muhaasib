@@ -149,7 +149,8 @@ public sealed class ConfirmPurchaseExtractionDraftHandler
                 l.GstRate,
                 l.IsTaxCreditable,
                 l.Imeis,
-                l.Unit))
+                l.Unit,
+                l.NewProduct))
             .ToList();
 
         var effectiveBranchContext = new FixedBranchContext(draft.BranchId);

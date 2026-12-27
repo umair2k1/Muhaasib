@@ -74,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.BranchDto
 import com.muhaasib.app.api.generated.models.DeviceDto
+import com.muhaasib.app.ocr.InvoiceOcrEngineProvider
+import com.muhaasib.app.ocr.OcrAiEligibilityInfo
 import com.muhaasib.app.core.i18n.AppLocale
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ShopProfilePayload
@@ -169,6 +171,8 @@ fun SettingsAndDevicesScreen(
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit = {},
     onToggleSmartConsumerLookup: (Boolean) -> Unit = {},
+    onToggleInvoiceOcr: (Boolean) -> Unit = {},
+    onToggleOnDeviceAiFallback: (Boolean) -> Unit = {},
     appVersionLabel: String = "",
     updateUiState: AppUpdateUiState = AppUpdateUiState(),
     onCheckForUpdates: () -> Unit = {},
@@ -189,6 +193,11 @@ fun SettingsAndDevicesScreen(
     var printerStatusMsg by remember { mutableStateOf<String?>(null) }
     var draftPrinter by remember(state.printerConfig) { mutableStateOf(state.printerConfig) }
     var wifiPortText by remember(state.printerConfig) { mutableStateOf(state.printerConfig.wifiPort.toString()) }
+    var aiEligibility by remember { mutableStateOf<OcrAiEligibilityInfo?>(null) }
+
+    LaunchedEffect(Unit) {
+        aiEligibility = InvoiceOcrEngineProvider.create(context).checkAiEligibility()
+    }
 
     val btNoneMessage = stringResource(R.string.settings_printer_bt_none)
     val btPermissionLauncher = rememberLauncherForActivityResult(
@@ -573,6 +582,91 @@ fun SettingsAndDevicesScreen(
                             onCheckedChange = null,
                         )
                     }
+                }
+            }
+        }
+
+        item(key = "settings-invoice-ocr") {
+            val aiInfo = aiEligibility
+            val moduleCompiledIn = aiInfo?.moduleCompiledIn != false
+            val aiRamEligible = aiInfo?.ramEligible == true
+            val aiSubtitle = when {
+                aiInfo == null -> stringResource(R.string.ocr_ai_status_checking)
+                !aiInfo.moduleCompiledIn -> stringResource(R.string.settings_ocr_ai_unavailable_module)
+                else -> aiInfo.message
+            }
+            SettingsCardContainer(
+                icon = Icons.Default.QrCodeScanner,
+                title = stringResource(R.string.settings_ocr_section),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = state.ocrFlags.enableInvoiceOcr && moduleCompiledIn,
+                            enabled = moduleCompiledIn,
+                            onValueChange = onToggleInvoiceOcr,
+                            role = Role.Switch,
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_ocr_enabled_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = stringResource(R.string.settings_ocr_enabled_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.ocrFlags.enableInvoiceOcr && moduleCompiledIn,
+                        enabled = moduleCompiledIn,
+                        onCheckedChange = null,
+                    )
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .toggleable(
+                            value = state.ocrFlags.enableOnDeviceAiFallback && moduleCompiledIn && aiRamEligible,
+                            enabled = moduleCompiledIn && aiRamEligible && state.ocrFlags.enableInvoiceOcr,
+                            onValueChange = onToggleOnDeviceAiFallback,
+                            role = Role.Switch,
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = stringResource(R.string.settings_ocr_ai_title),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = aiSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (aiInfo != null && !aiInfo.ramEligible && aiInfo.moduleCompiledIn) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Switch(
+                        checked = state.ocrFlags.enableOnDeviceAiFallback && moduleCompiledIn && aiRamEligible,
+                        enabled = moduleCompiledIn && aiRamEligible && state.ocrFlags.enableInvoiceOcr,
+                        onCheckedChange = null,
+                    )
                 }
             }
         }

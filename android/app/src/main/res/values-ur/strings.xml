@@ -2090,4 +2090,17 @@
     <string name="settings_smart_consumer_title">Smart Consumer تلاش چالو کریں (تجرباتی)</string>
     <string name="settings_smart_consumer_subtitle">پہلے سے بند ہے۔ یہ ایک غیر دستاویزی GS1 India ویب اینڈپوائنٹ استعمال کرتا ہے جسے robots.txt میں منع کیا گیا ہے۔ بند یا ناکام ہونے پر بھی اوپن ڈیٹا بیس آزادانہ طور پر کام کرتے رہیں گے۔</string>
     <string name="settings_smart_consumer_saved">بارکوڈ تلاش کی ترتیبات محفوظ ہو گئیں۔</string>
+    <string name="settings_ocr_section">انوائس OCR اور آن ڈیوائس AI</string>
+    <string name="settings_ocr_enabled_title">انوائس OCR چالو کریں</string>
+    <string name="settings_ocr_enabled_subtitle">Tally, Marg, Busy, Vyapar, Bajaj/DMS اور کیش/کریڈٹ میمو کے لیے آن ڈیوائس ٹیمپلیٹس استعمال کرتا ہے۔ اسکین انوائس چھپانے کے لیے بند کریں۔</string>
+    <string name="settings_ocr_ai_title">آن ڈیوائس AI فال بیک (NPU)</string>
+    <string name="settings_ocr_ai_unavailable_module">اس بلڈ میں انوائس OCR ماڈیول شامل نہیں ہے۔</string>
+    <string name="ocr_math_verified_badge">حساب تصدیق شدہ</string>
+    <string name="ocr_math_mismatch_badge">حساب جانچیں: Δ %1$s</string>
+    <string name="ocr_ai_fallback_badge">آن ڈیوائس AI (NPU)</string>
+    <string name="ocr_other_adjustments_label">راؤنڈ آف / پیکنگ</string>
+    <string name="ocr_line_mrp_label">MRP</string>
+    <string name="ocr_line_discount_label">لائن رعایت</string>
+    <string name="ocr_create_new_product_name_required">جائزہ محفوظ کرنے سے پہلے ہر نئے پراڈکٹ کا نام درج کریں۔</string>
+    <string name="ocr_ai_status_checking">ڈیوائس RAM اور AICore کی جانچ ہو رہی ہے…</string>
 </resources>

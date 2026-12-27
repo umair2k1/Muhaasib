@@ -2457,6 +2457,8 @@ internal fun MuhaasibRoot(
                         onSelectThemeMode = { mode -> persistAppearanceChange { onSelectThemeMode(mode) } },
                         onToggleDynamicColor = { enabled -> persistAppearanceChange { onToggleDynamicColor(enabled) } },
                         onToggleSmartConsumerLookup = vm::setSmartConsumerLookupEnabled,
+                        onToggleInvoiceOcr = vm::setInvoiceOcrEnabled,
+                        onToggleOnDeviceAiFallback = vm::setOnDeviceAiFallbackEnabled,
                         appVersionLabel = appVersionLabel,
                         updateUiState = updateUiState,
                         onCheckForUpdates = onCheckForUpdates,

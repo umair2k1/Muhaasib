@@ -195,4 +195,33 @@ class InvoiceExtractionRepositoryTest {
         assertEquals(1, input.sourceLineNumber)
         assertEquals(true, input.uncertainMatchAcknowledged)
     }
+
+    @Test
+    fun buildReviewedInvoiceLineInput_clears_productId_when_inline_new_product_provided() {
+        val input = buildReviewedInvoiceLineInput(
+            productId = "should-be-cleared",
+            qty = BigDecimal("3"),
+            purchaseRate = BigDecimal("317.80"),
+            lineDiscount = BigDecimal("438.56"),
+            hsnCode = "70134900",
+            gstRate = BigDecimal("18.00"),
+            unit = "pcs",
+            sourceLineNumber = 1,
+            uncertainMatchAcknowledged = true,
+            newProduct = com.muhaasib.app.api.generated.models.ReviewedInvoiceLineInputNewProduct(
+                name = "LAOPALA NOVO CUP REGULAR",
+                sellPrice = BigDecimal("350.00"),
+                mrp = BigDecimal("375.00"),
+                exchangePrice = BigDecimal("300.00"),
+                gstRate = BigDecimal("18.00"),
+                isTaxable = true,
+                hsnCode = "70134900",
+                barcode = "8901234567890",
+                unitOfMeasure = "pcs",
+            ),
+        )
+        assertEquals(null, input.productId)
+        assertEquals("LAOPALA NOVO CUP REGULAR", input.newProduct?.name)
+        assertEquals(BigDecimal("375.00"), input.newProduct?.mrp)
+    }
 }

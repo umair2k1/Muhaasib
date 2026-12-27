@@ -17,6 +17,8 @@ import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.BusinessSettingsRepository
 import com.muhaasib.app.data.repository.DeviceRepository
+import com.muhaasib.app.ocr.OcrFeatureFlags
+import com.muhaasib.app.ocr.OcrPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,7 @@ data class SettingsUiState(
     val shopProfile: ShopProfilePayload? = null,
     val barcodeSettings: BarcodeSettingsPayload = BarcodeSettingsPayload(),
     val isSavingBarcodeSettings: Boolean = false,
+    val ocrFlags: OcrFeatureFlags = OcrFeatureFlags(),
     val isLoadingShopProfile: Boolean = false,
     val isSavingSettings: Boolean = false,
     val settingsActionSuccessSeq: Long = 0L,
@@ -54,12 +57,14 @@ class SettingsViewModel @Inject constructor(
     private val businessSettingsRepository: BusinessSettingsRepository,
     private val databaseKeyManager: DatabaseKeyManager,
     private val printerPreferences: PrinterPreferences,
+    private val ocrPreferences: OcrPreferences,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(
         LocalSettingsState(
             encryptionStatus = databaseKeyManager.status(),
             printerConfig = printerPreferences.load(),
+            ocrFlags = ocrPreferences.load(),
         ),
     )
     private val _messages = Channel<String>(Channel.BUFFERED)
@@ -75,6 +80,7 @@ class SettingsViewModel @Inject constructor(
         val shopProfile: ShopProfilePayload? = null,
         val barcodeSettings: BarcodeSettingsPayload = BarcodeSettingsPayload(),
         val isSavingBarcodeSettings: Boolean = false,
+        val ocrFlags: OcrFeatureFlags = OcrFeatureFlags(),
         val isLoadingShopProfile: Boolean = false,
         val isSavingSettings: Boolean = false,
         val settingsActionSuccessSeq: Long = 0L,
@@ -94,6 +100,7 @@ class SettingsViewModel @Inject constructor(
             shopProfile = local.shopProfile,
             barcodeSettings = local.barcodeSettings,
             isSavingBarcodeSettings = local.isSavingBarcodeSettings,
+            ocrFlags = local.ocrFlags,
             isLoadingShopProfile = local.isLoadingShopProfile,
             isSavingSettings = local.isSavingSettings,
             settingsActionSuccessSeq = local.settingsActionSuccessSeq,
@@ -487,6 +494,16 @@ class SettingsViewModel @Inject constructor(
                 is AppResult.Failure -> localState.update { it.copy(error = res.error) }
             }
         }
+    }
+
+    fun setInvoiceOcrEnabled(enabled: Boolean) {
+        ocrPreferences.setInvoiceOcrEnabled(enabled)
+        localState.update { it.copy(ocrFlags = ocrPreferences.load()) }
+    }
+
+    fun setOnDeviceAiFallbackEnabled(enabled: Boolean) {
+        ocrPreferences.setOnDeviceAiFallbackEnabled(enabled)
+        localState.update { it.copy(ocrFlags = ocrPreferences.load()) }
     }
 
     fun savePrinterConfig(config: PrinterConfig) {

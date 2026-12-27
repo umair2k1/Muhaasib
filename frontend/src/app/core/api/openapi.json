@@ -22467,7 +22467,8 @@
         "properties": {
           "productId": {
             "type": "string",
-            "format": "guid"
+            "format": "guid",
+            "nullable": true
           },
           "qty": {
             "type": "number",
@@ -22515,6 +22516,86 @@
           },
           "uncertainMatchAcknowledged": {
             "type": "boolean"
+          },
+          "newProduct": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InlineNewProductInput"
+              }
+            ]
+          }
+        }
+      },
+      "InlineNewProductInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "sellPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isTaxable": {
+            "type": "boolean"
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "barcode": {
+            "type": "string",
+            "nullable": true
+          },
+          "unitOfMeasure": {
+            "type": "string",
+            "nullable": true
+          },
+          "allowDecimalQty": {
+            "type": "boolean"
+          },
+          "isSerialized": {
+            "type": "boolean"
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
           }
         }
       },
@@ -26565,78 +26646,6 @@
                 "$ref": "#/components/schemas/InlineNewProductInput"
               }
             ]
-          }
-        }
-      },
-      "InlineNewProductInput": {
-        "type": "object",
-        "additionalProperties": false,
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "category": {
-            "type": "string",
-            "nullable": true
-          },
-          "categoryId": {
-            "type": "string",
-            "format": "guid",
-            "nullable": true
-          },
-          "sellPrice": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "mrp": {
-            "type": "number",
-            "format": "decimal",
-            "nullable": true
-          },
-          "exchangePrice": {
-            "type": "number",
-            "format": "decimal",
-            "nullable": true
-          },
-          "wholesalePrice": {
-            "type": "number",
-            "format": "decimal",
-            "nullable": true
-          },
-          "minimumSellingPrice": {
-            "type": "number",
-            "format": "decimal",
-            "nullable": true
-          },
-          "gstRate": {
-            "type": "number",
-            "format": "decimal"
-          },
-          "isTaxable": {
-            "type": "boolean"
-          },
-          "hsnCode": {
-            "type": "string",
-            "nullable": true
-          },
-          "barcode": {
-            "type": "string",
-            "nullable": true
-          },
-          "unitOfMeasure": {
-            "type": "string",
-            "nullable": true
-          },
-          "allowDecimalQty": {
-            "type": "boolean"
-          },
-          "isSerialized": {
-            "type": "boolean"
-          },
-          "warrantyMonths": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
           }
         }
       },
