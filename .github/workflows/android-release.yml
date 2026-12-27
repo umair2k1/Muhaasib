@@ -159,7 +159,10 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           cd android
-          ./gradlew testDebugUnitTest assembleRelease
+          # Run Debug unit tests and Release build sequentially with extra Kotlin daemon heap
+          # so compileDebugKotlin and compileReleaseKotlin never OOM in parallel on CI runners.
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx3072m testDebugUnitTest
+          ./gradlew -Dorg.gradle.jvmargs="-Xmx3072m -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx3072m assembleRelease
 
       - name: Run Android unit tests and build debug APK (fallback without signing secrets)
         if: steps.meta.outputs.signed != 'true'
