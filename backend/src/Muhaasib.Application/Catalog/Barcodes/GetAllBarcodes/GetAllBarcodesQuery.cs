@@ -44,6 +44,8 @@ public class GetAllBarcodesHandler : IRequestHandler<GetAllBarcodesQuery, IReadO
                 v.Sku,
                 p.Category,
                 v.SellPrice,
+                Mrp = v.Mrp ?? p.Mrp,
+                ExchangePrice = v.ExchangePrice ?? p.ExchangePrice,
                 p.GstRate,
                 p.HsnCode
             }).ToListAsync(ct);
@@ -87,7 +89,9 @@ public class GetAllBarcodesHandler : IRequestHandler<GetAllBarcodesQuery, IReadO
                 r.Category,
                 effectivePrice,
                 r.GstRate,
-                r.HsnCode);
+                r.HsnCode,
+                r.Mrp,
+                r.ExchangePrice);
         }).ToList();
     }
 }

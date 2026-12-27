@@ -557,6 +557,8 @@ class InventoryViewModel @Inject constructor(
         secondaryUnitOfMeasure: String? = null,
         secondaryToBaseFactorText: String = "",
         clearSecondaryUnit: Boolean = false,
+        mrpText: String = "",
+        exchangePriceText: String = "",
     ) {
         if (!uiState.value.canManageInventory) {
             actionError.value = ApiError(
@@ -569,10 +571,6 @@ class InventoryViewModel @Inject constructor(
         val trimmedCategory = category.trim()
         if (trimmedName.isEmpty()) {
             actionError.value = ApiError(code = "validation_error", message = "Product name is required.")
-            return
-        }
-        if (trimmedCategory.isEmpty()) {
-            actionError.value = ApiError(code = "validation_error", message = "Product category is required.")
             return
         }
         val sellPrice = sellPriceText.trim().toBigDecimalOrNull()
@@ -588,6 +586,18 @@ class InventoryViewModel @Inject constructor(
         }
         if (gstRate == null || gstRate < BigDecimal.ZERO) {
             actionError.value = ApiError(code = "validation_error", message = "Enter a valid non-negative GST rate.")
+            return
+        }
+        val trimmedMrp = mrpText.trim()
+        val mrp = if (trimmedMrp.isEmpty()) null else trimmedMrp.toBigDecimalOrNull()
+        if (trimmedMrp.isNotEmpty() && (mrp == null || mrp < BigDecimal.ZERO || mrp.scale() > 2)) {
+            actionError.value = ApiError(code = "invalid_mrp", message = "Enter a valid non-negative MRP (up to 2 decimals).")
+            return
+        }
+        val trimmedExchangePrice = exchangePriceText.trim()
+        val exchangePrice = if (trimmedExchangePrice.isEmpty()) null else trimmedExchangePrice.toBigDecimalOrNull()
+        if (trimmedExchangePrice.isNotEmpty() && (exchangePrice == null || exchangePrice < BigDecimal.ZERO || exchangePrice.scale() > 2)) {
+            actionError.value = ApiError(code = "invalid_exchange_price", message = "Enter a valid non-negative exchange price (up to 2 decimals).")
             return
         }
         val trimmedOverride = branchOverrideText.trim()
@@ -702,6 +712,8 @@ class InventoryViewModel @Inject constructor(
                     allowDecimalQty = allowDecimalQty ?: false,
                     secondaryUnitOfMeasure = validatedSecondaryUnit,
                     secondaryToBaseFactor = validatedSecondaryFactor,
+                    mrp = mrp,
+                    exchangePrice = exchangePrice,
                 )
             } else {
                 catalogueRepository.updateProduct(
@@ -725,6 +737,10 @@ class InventoryViewModel @Inject constructor(
                     secondaryUnitOfMeasure = validatedSecondaryUnit,
                     secondaryToBaseFactor = validatedSecondaryFactor,
                     clearSecondaryUnit = clearSecondaryUnit,
+                    mrp = mrp,
+                    exchangePrice = exchangePrice,
+                    clearMrp = mrp == null,
+                    clearExchangePrice = exchangePrice == null,
                 )
             }
             isSubmitting.value = false

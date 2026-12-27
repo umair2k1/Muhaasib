@@ -905,6 +905,119 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.ToTable("category_attributes", "public");
                 });
 
+            modelBuilder.Entity("Muhaasib.Domain.Catalog.ExternalBarcodeCache", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Brand")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("brand");
+
+                    b.Property<string>("CategoryHint")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("category_hint");
+
+                    b.Property<string>("CountryOfOrigin")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("country_of_origin");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<DateTimeOffset>("FetchedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("fetched_at");
+
+                    b.Property<bool>("Found")
+                        .HasColumnType("boolean")
+                        .HasColumnName("found");
+
+                    b.Property<bool>("HsnFromProvider")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("hsn_from_provider");
+
+                    b.Property<bool?>("IsVerified")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_verified");
+
+                    b.Property<string>("Manufacturer")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("manufacturer");
+
+                    b.Property<decimal?>("Mrp")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("mrp");
+
+                    b.Property<string>("NormalizedBarcode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("normalized_barcode");
+
+                    b.Property<string>("ProductName")
+                        .HasMaxLength(250)
+                        .HasColumnType("character varying(250)")
+                        .HasColumnName("product_name");
+
+                    b.Property<string>("QuantityLabel")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("quantity_label");
+
+                    b.Property<string>("RawBarcode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("raw_barcode");
+
+                    b.Property<string>("SourceProvider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("source_provider");
+
+                    b.Property<string>("SubCategory")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("sub_category");
+
+                    b.Property<decimal?>("SuggestedGstRate")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("suggested_gst_rate");
+
+                    b.Property<string>("SuggestedHsnCode")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("suggested_hsn_code");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "NormalizedBarcode")
+                        .IsUnique()
+                        .HasDatabaseName("ux_external_barcode_cache_tenant_barcode");
+
+                    b.ToTable("external_barcode_cache", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_external_barcode_cache_mrp_non_negative", "mrp IS NULL OR mrp >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Muhaasib.Domain.Catalog.Product", b =>
                 {
                     b.Property<Guid>("Id")
@@ -926,7 +1039,6 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasDefaultValueSql("'{}'::jsonb");
 
                     b.Property<string>("Category")
-                        .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("category");
@@ -944,6 +1056,11 @@ namespace Muhaasib.Infrastructure.Migrations
                     b.Property<string>("Description")
                         .HasColumnType("text")
                         .HasColumnName("description");
+
+                    b.Property<decimal?>("ExchangePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("exchange_price");
 
                     b.Property<decimal>("GstRate")
                         .ValueGeneratedOnAdd()
@@ -978,6 +1095,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("minimum_selling_price");
+
+                    b.Property<decimal?>("Mrp")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("mrp");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1059,6 +1181,10 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.ToTable("products", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_products_exchange_price_non_negative", "exchange_price IS NULL OR exchange_price >= 0");
+
+                            t.HasCheckConstraint("ck_products_mrp_non_negative", "mrp IS NULL OR mrp >= 0");
+
                             t.HasCheckConstraint("ck_products_secondary_uom_pair", "(secondary_unit_of_measure IS NULL AND secondary_to_base_factor IS NULL) OR (secondary_unit_of_measure IS NOT NULL AND secondary_to_base_factor > 0 AND secondary_unit_of_measure <> unit_of_measure AND secondary_unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag'))");
 
                             t.HasCheckConstraint("ck_products_serialized_no_decimal", "NOT (is_serialized AND allow_decimal_qty)");
@@ -1218,6 +1344,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("now()");
 
+                    b.Property<decimal?>("ExchangePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("exchange_price");
+
                     b.Property<bool>("IsActive")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
@@ -1234,6 +1365,11 @@ namespace Muhaasib.Infrastructure.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("minimum_selling_price");
+
+                    b.Property<decimal?>("Mrp")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("mrp");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1311,6 +1447,10 @@ namespace Muhaasib.Infrastructure.Migrations
 
                     b.ToTable("product_variants", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_product_variants_exchange_price_non_negative", "exchange_price IS NULL OR exchange_price >= 0");
+
+                            t.HasCheckConstraint("ck_product_variants_mrp_non_negative", "mrp IS NULL OR mrp >= 0");
+
                             t.HasCheckConstraint("ck_product_variants_secondary_uom_pair", "(secondary_unit_of_measure IS NULL AND secondary_to_base_factor IS NULL) OR (secondary_unit_of_measure IS NOT NULL AND secondary_to_base_factor > 0 AND secondary_unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag') AND (unit_of_measure IS NULL OR secondary_unit_of_measure <> unit_of_measure))");
 
                             t.HasCheckConstraint("ck_product_variants_unit_of_measure", "unit_of_measure IS NULL OR unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag')");

@@ -127,7 +127,7 @@ interface InventoryDao {
     )
     suspend fun searchForBranch(branchId: String, query: String): List<InventoryCacheEntity>
 
-    @Query("SELECT DISTINCT category FROM cached_inventory WHERE branchId = :branchId ORDER BY category ASC")
+    @Query("SELECT DISTINCT category FROM cached_inventory WHERE branchId = :branchId AND category <> '' ORDER BY category ASC")
     fun observeCategoriesForBranch(branchId: String): Flow<List<String>>
 
     @Query("SELECT * FROM cached_inventory WHERE branchId = :branchId AND productId = :productId LIMIT 1")

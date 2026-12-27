@@ -8,7 +8,7 @@ public record GetPosProductQuery(Guid Id) : IRequest<PosProductDetailDto>, IRead
 public record PosProductDetailDto(
     Guid ProductId,
     string Name,
-    string Category,
+    string? Category,
     decimal SellPrice,
     decimal GstRate,
     string? HsnCode,
@@ -21,4 +21,6 @@ public record PosProductDetailDto(
     bool AllowDecimalQty = false,
     string? SecondaryUnitOfMeasure = null,
     decimal? SecondaryToBaseFactor = null,
-    bool IsSerialized = false);
+    bool IsSerialized = false,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);

@@ -99,6 +99,8 @@ public class GetPosProductHandler : IRequestHandler<GetPosProductQuery, PosProdu
             uom.AllowDecimalQty,
             uom.SecondaryUnit,
             uom.SecondaryToBaseFactor,
-            product.IsSerialized);
+            product.IsSerialized,
+            defaultVariant?.Mrp ?? product.Mrp,
+            defaultVariant?.ExchangePrice ?? product.ExchangePrice);
     }
 }

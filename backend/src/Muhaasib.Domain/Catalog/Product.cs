@@ -11,8 +11,10 @@ public class Product
     public Guid TenantId { get; private set; }
     public string Name { get; private set; } = default!;
     public Guid? CategoryId { get; private set; }
-    public string Category { get; private set; } = default!;
+    public string? Category { get; private set; }
     public decimal SellPrice { get; private set; }
+    public decimal? Mrp { get; private set; }
+    public decimal? ExchangePrice { get; private set; }
     public decimal? WholesalePrice { get; private set; }
     public decimal? MinimumSellingPrice { get; private set; }
     public decimal? SavingsSpecialPrice { get; private set; }
@@ -38,20 +40,20 @@ public class Product
 
     private Product() { }
 
-    public static Product Create(Guid tenantId, string name, string category, decimal sellPrice,
+    public static Product Create(Guid tenantId, string name, string? category, decimal sellPrice,
         decimal purchasePrice, decimal gstRate, string? hsnCode, DateTimeOffset? createdAt = null,
         Guid? categoryId = null, IReadOnlyDictionary<string, string>? attributeValues = null,
         decimal? wholesalePrice = null, decimal? minimumSellingPrice = null,
         bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true,
         string? unitOfMeasure = null, bool allowDecimalQty = false,
-        string? secondaryUnitOfMeasure = null, decimal? secondaryToBaseFactor = null)
+        string? secondaryUnitOfMeasure = null, decimal? secondaryToBaseFactor = null,
+        decimal? mrp = null, decimal? exchangePrice = null)
     {
         if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Product name is required.", nameof(name));
-        var trimmedCategory = category?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(trimmedCategory) || trimmedCategory.Length > 100)
-            throw new DomainValidationException("invalid_product_category",
-                "Product category is required and must be 100 characters or fewer.");
+        var normalizedCategory = NormalizeOptionalCategory(category);
         if (sellPrice < 0) throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
+        ValidateOptionalPrice(mrp, "invalid_mrp", "MRP");
+        ValidateOptionalPrice(exchangePrice, "invalid_exchange_price", "Exchange price");
         if (wholesalePrice is < 0) throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
         if (minimumSellingPrice is < 0) throw new DomainValidationException("invalid_minimum_selling_price", "Minimum selling price cannot be negative.");
         if (purchasePrice < 0) throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
@@ -71,8 +73,10 @@ public class Product
             TenantId = tenantId,
             Name = name.Trim(),
             CategoryId = categoryId,
-            Category = trimmedCategory,
+            Category = normalizedCategory,
             SellPrice = sellPrice,
+            Mrp = mrp,
+            ExchangePrice = exchangePrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
             PurchasePrice = purchasePrice,
@@ -91,22 +95,27 @@ public class Product
     }
 
     public static Product Rehydrate(
-        Guid id, Guid tenantId, string name, string category, decimal sellPrice,
+        Guid id, Guid tenantId, string name, string? category, decimal sellPrice,
         decimal purchasePrice, decimal gstRate, bool isTaxable,
         string? hsnCode, string? description, bool isActive, DateTimeOffset createdAt,
         decimal? wholesalePrice = null, decimal? minimumSellingPrice = null,
         bool isSerialized = false, int? warrantyMonths = null, bool requiresSerialForWarranty = true,
         decimal? savingsSpecialPrice = null,
         string? unitOfMeasure = null, bool allowDecimalQty = false,
-        string? secondaryUnitOfMeasure = null, decimal? secondaryToBaseFactor = null)
+        string? secondaryUnitOfMeasure = null, decimal? secondaryToBaseFactor = null,
+        decimal? mrp = null, decimal? exchangePrice = null)
     {
+        ValidateOptionalPrice(mrp, "invalid_mrp", "MRP");
+        ValidateOptionalPrice(exchangePrice, "invalid_exchange_price", "Exchange price");
         return new Product
         {
             Id = id,
             TenantId = tenantId,
             Name = name,
-            Category = category,
+            Category = NormalizeOptionalCategory(category),
             SellPrice = sellPrice,
+            Mrp = mrp,
+            ExchangePrice = exchangePrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
             SavingsSpecialPrice = ValidateAndReturnSavingsSpecialPrice(savingsSpecialPrice),
@@ -150,6 +159,33 @@ public class Product
         GstRate = gstRate;
     }
 
+    public void SetMrpAndExchangePrice(decimal? mrp, decimal? exchangePrice)
+    {
+        ValidateOptionalPrice(mrp, "invalid_mrp", "MRP");
+        ValidateOptionalPrice(exchangePrice, "invalid_exchange_price", "Exchange price");
+        Mrp = mrp;
+        ExchangePrice = exchangePrice;
+    }
+
+    public static void ValidateOptionalPrice(decimal? price, string errorCode, string label)
+    {
+        if (price is < 0)
+            throw new DomainValidationException(errorCode, $"{label} cannot be negative.");
+        if (price.HasValue && decimal.Round(price.Value, 2) != price.Value)
+            throw new DomainValidationException(errorCode, $"{label} cannot have more than 2 decimal places.");
+    }
+
+    public static string? NormalizeOptionalCategory(string? category)
+    {
+        if (string.IsNullOrWhiteSpace(category))
+            return null;
+        var trimmed = category.Trim();
+        if (trimmed.Length > 100)
+            throw new DomainValidationException("invalid_product_category",
+                "Product category must be 100 characters or fewer.");
+        return trimmed;
+    }
+
     public void SetSavingsSpecialPrice(decimal? specialPrice)
     {
         SavingsSpecialPrice = ValidateAndReturnSavingsSpecialPrice(specialPrice);
@@ -175,13 +211,9 @@ public class Product
         Name = name.Trim();
     }
 
-    public void SetCategory(string category, Guid? categoryId = null)
+    public void SetCategory(string? category, Guid? categoryId = null)
     {
-        var trimmedCategory = category?.Trim() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(trimmedCategory) || trimmedCategory.Length > 100)
-            throw new DomainValidationException("invalid_product_category",
-                "Product category is required and must be 100 characters or fewer.");
-        Category = trimmedCategory;
+        Category = NormalizeOptionalCategory(category);
         CategoryId = categoryId;
     }
 

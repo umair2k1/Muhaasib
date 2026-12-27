@@ -122,6 +122,27 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         var chargeableLines = resolvedLines.Where(l => !l.IsGift).ToList();
         var subtotal = chargeableLines.Sum(l => l.NetLineTotal > 0m || l.DiscountAmount > 0m ? l.NetLineTotal : l.PricePerUnit * l.Qty);
+        if (request.InvoiceDiscount > 0m && request.InvoiceDiscountPercent is > 0m)
+        {
+            throw new DomainValidationException(
+                "invalid_invoice_discount",
+                "Specify either InvoiceDiscount or InvoiceDiscountPercent, not both.");
+        }
+        if (request.InvoiceDiscountPercent is < 0m or > 100m)
+        {
+            throw new DomainValidationException(
+                "invalid_invoice_discount",
+                "InvoiceDiscountPercent must be between 0 and 100.");
+        }
+        if (request.InvoiceDiscountPercent.HasValue && decimal.Round(request.InvoiceDiscountPercent.Value, 2) != request.InvoiceDiscountPercent.Value)
+        {
+            throw new DomainValidationException(
+                "invalid_invoice_discount",
+                "InvoiceDiscountPercent cannot have more than 2 decimal places.");
+        }
+        var effectiveInvoiceDiscount = request.InvoiceDiscountPercent is > 0m
+            ? Money.Round2(subtotal * request.InvoiceDiscountPercent.Value / 100m)
+            : Money.Round2(request.InvoiceDiscount);
         var taxableBeforeDiscount = chargeableLines.Sum(l => l.LineTaxable);
         var cgstBeforeDiscount = chargeableLines.Sum(l => l.LineCgst);
         var sgstBeforeDiscount = chargeableLines.Sum(l => l.LineSgst);
@@ -215,7 +236,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                     : l.StandardPricePerUnit;
                 return l.OverridePricePerUnit.Value < referencePrice;
             });
-            var hasOtherDiscount = request.InvoiceDiscount > 0m
+            var hasOtherDiscount = effectiveInvoiceDiscount > 0m
                 || hasLineDiscount
                 || hasPriceReductionOverride
                 || (request.ApplySavingsDiscount && (hasWholesaleLine || hasSpecialPriceLine));
@@ -293,14 +314,14 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
             if (request.ApplySavingsDiscount && policy.BenefitDiscountPercent > 0m)
             {
-                var baseForBenefit = Math.Max(0m, subtotal - request.InvoiceDiscount);
+                var baseForBenefit = Math.Max(0m, subtotal - effectiveInvoiceDiscount);
                 savingsBenefitPercent = policy.BenefitDiscountPercent;
                 savingsBenefitDiscountAmount = Money.Round2(baseForBenefit * savingsBenefitPercent / 100m);
             }
         }
 
         // Discount application (regular invoice discount + savings-scheme benefit)
-        var combinedBillDiscount = Money.Round2(request.InvoiceDiscount + savingsBenefitDiscountAmount);
+        var combinedBillDiscount = Money.Round2(effectiveInvoiceDiscount + savingsBenefitDiscountAmount);
         decimal totalTaxable = taxableBeforeDiscount;
         decimal totalCgst = isBillOfSupply ? 0m : cgstBeforeDiscount;
         decimal totalSgst = isBillOfSupply ? 0m : sgstBeforeDiscount;
@@ -318,7 +339,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
         // Step 2b: Enforce wholesale tier permission, MSP floor, and per-worker discount limits (req §5.2, §4.4)
         var (belowMspApprovalId, excessDiscountApprovalId) = await SalePricingApprovalHelper.ValidateAsync(
-            _db, _scope, chargeableLines, subtotal, request.InvoiceDiscount,
+            _db, _scope, chargeableLines, subtotal, effectiveInvoiceDiscount,
             request.BelowMspApprovalRequestId, request.ExcessDiscountApprovalRequestId, ct,
             savingsBenefitDiscountAmount: savingsBenefitDiscountAmount);
 

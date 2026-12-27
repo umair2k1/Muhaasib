@@ -37,6 +37,7 @@ import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.components.StatusPill
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
@@ -66,6 +67,7 @@ internal fun AssignmentDetailSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -236,6 +238,7 @@ internal fun CreateAssignmentSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -369,6 +372,7 @@ internal fun EditAssignmentSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -453,6 +457,7 @@ internal fun CancelAssignmentSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -519,6 +524,7 @@ internal fun RecordCollectionSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -652,6 +658,7 @@ internal fun DirectOwnerCollectionSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -815,6 +822,7 @@ internal fun SubmitDepositSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -937,6 +945,7 @@ internal fun VerifyDepositSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -1037,6 +1046,7 @@ internal fun RejectDepositSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier

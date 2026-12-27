@@ -185,6 +185,7 @@ class RoomCacheDaoTests {
                     MuhaasibDatabase.MIGRATION_2_3,
                     MuhaasibDatabase.MIGRATION_3_4,
                     MuhaasibDatabase.MIGRATION_4_5,
+                    MuhaasibDatabase.MIGRATION_5_6,
                 )
                 .allowMainThreadQueries()
                 .build()

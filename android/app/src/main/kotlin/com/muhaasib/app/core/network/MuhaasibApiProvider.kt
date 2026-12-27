@@ -5,6 +5,7 @@ import com.muhaasib.app.api.generated.apis.ApprovalsApi
 import com.muhaasib.app.api.generated.apis.AuthApi
 import com.muhaasib.app.api.generated.apis.BranchesApi
 import com.muhaasib.app.api.generated.apis.CashApi
+import com.muhaasib.app.api.generated.apis.CatalogLookupApi
 import com.muhaasib.app.api.generated.apis.CategoriesApi
 import com.muhaasib.app.api.generated.apis.CustomersApi
 import com.muhaasib.app.api.generated.apis.DevicesApi
@@ -173,6 +174,14 @@ data class ShopProfilePayload(
     val email: String? = null,
     val invoiceHeader: String? = null,
     val invoiceFooter: String? = null,
+)
+
+@Serializable
+data class BarcodeSettingsPayload(
+    val allowDuplicateBarcodeAcrossVariants: Boolean = false,
+    val internalBarcodePrefix: String = "MHB",
+    val internalBarcodeFormat: String = "CODE128",
+    val enableSmartConsumerLookup: Boolean = false,
 )
 
 /**
@@ -572,4 +581,6 @@ class MuhaasibApiProvider @Inject constructor(
         ).create(LiabilitiesApi::class.java)
     fun offlineSyncWriteApi(expectedGeneration: Long? = null): OfflineSyncWriteApi =
         retrofitFor(expectedGeneration = expectedGeneration).create(OfflineSyncWriteApi::class.java)
+    fun catalogLookupApi(expectedGeneration: Long? = null): CatalogLookupApi =
+        retrofitFor(expectedGeneration = expectedGeneration).create(CatalogLookupApi::class.java)
 }

@@ -20,11 +20,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,6 +41,7 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.Badge
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -648,6 +654,13 @@ fun rememberGuardedModalSheetState(
     )
 }
 
+object MuhaasibSheetDefaults {
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    fun windowInsets(): WindowInsets =
+        BottomSheetDefaults.windowInsets.union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+}
+
 /**
  * Reusable M3 ModalBottomSheet container for filters, quick pickers, and record details.
  * Pass [scrollable] = true when [content] contains chips or form fields (leave false for LazyColumn content).
@@ -671,6 +684,7 @@ fun FilterSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
         modifier = modifier,
     ) {
         Column(

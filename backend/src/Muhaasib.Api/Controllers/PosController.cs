@@ -87,7 +87,8 @@ public class PosController : ControllerBase
         string? Description,
         Guid? BelowMspApprovalRequestId = null,
         Guid? ExcessDiscountApprovalRequestId = null,
-        string? PlaceOfSupplyStateCode = null);
+        string? PlaceOfSupplyStateCode = null,
+        decimal? InvoiceDiscountPercent = null);
 
     [HttpPost("estimate")]
     [ProducesResponseType(typeof(Muhaasib.Application.Sales.Checkout.CheckoutResult), StatusCodes.Status200OK)]
@@ -108,7 +109,8 @@ public class PosController : ControllerBase
             body.Description,
             body.BelowMspApprovalRequestId,
             body.ExcessDiscountApprovalRequestId,
-            PlaceOfSupplyStateCode: body.PlaceOfSupplyStateCode)
+            PlaceOfSupplyStateCode: body.PlaceOfSupplyStateCode,
+            InvoiceDiscountPercent: body.InvoiceDiscountPercent)
         {
             IdempotencyKey = idempotencyKey,
             IdempotencyRequired = false
@@ -143,7 +145,8 @@ public class PosController : ControllerBase
             body.Description,
             body.BelowMspApprovalRequestId,
             body.ExcessDiscountApprovalRequestId,
-            PlaceOfSupplyStateCode: body.PlaceOfSupplyStateCode)
+            PlaceOfSupplyStateCode: body.PlaceOfSupplyStateCode,
+            InvoiceDiscountPercent: body.InvoiceDiscountPercent)
         {
             IdempotencyKey = idempotencyKey,
             IdempotencyRequired = false

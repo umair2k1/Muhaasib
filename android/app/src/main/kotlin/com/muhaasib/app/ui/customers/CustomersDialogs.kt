@@ -8,12 +8,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -859,9 +862,18 @@ fun SetDueDateDialog(
     val today = LocalDate.now(ZoneId.of("Asia/Kolkata"))
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .padding(horizontal = 24.dp)
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .imePadding(),
         title = { Text(stringResource(R.string.due_date_dialog_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(
                         7L to R.string.pos_due_date_7d,
@@ -936,10 +948,14 @@ fun RecordBillPaymentDialog(
         modifier = Modifier
             .padding(horizontal = 24.dp)
             .widthIn(max = 420.dp)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .imePadding(),
         title = { Text(stringResource(if (isPendingRetry) R.string.retry_payment_button else R.string.record_payment_button)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 if (isPendingRetry) {
                     Text(
                         text = stringResource(R.string.payment_retry_preserved_hint, initialAmountText, initialMode),

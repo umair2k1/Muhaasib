@@ -167,7 +167,9 @@ public class PosSearchHandler : IRequestHandler<PosSearchQuery, IReadOnlyList<Po
                 uom.AllowDecimalQty,
                 uom.SecondaryUnit,
                 uom.SecondaryToBaseFactor,
-                product.IsSerialized));
+                product.IsSerialized,
+                selectedVariant?.Mrp ?? product.Mrp,
+                selectedVariant?.ExchangePrice ?? product.ExchangePrice));
         }
 
         // Order results so exact barcode / IMEI / SKU matches appear first, followed by name ordering

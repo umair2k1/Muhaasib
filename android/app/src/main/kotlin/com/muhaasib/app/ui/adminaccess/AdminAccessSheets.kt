@@ -47,6 +47,7 @@ import com.muhaasib.app.data.repository.RoleAdminDto
 import com.muhaasib.app.data.repository.UserAdminDto
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import java.math.BigDecimal
 
@@ -79,6 +80,7 @@ internal fun CreateUserSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -225,6 +227,7 @@ internal fun AssignRoleSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -331,6 +334,7 @@ internal fun AssignBranchSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -406,6 +410,7 @@ internal fun DeactivateUserSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -479,6 +484,7 @@ internal fun ResetPasswordSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -583,6 +589,7 @@ internal fun DiscountLimitSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -666,6 +673,7 @@ internal fun RoleEditorSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -758,6 +766,7 @@ internal fun LocationTypeEditorSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier

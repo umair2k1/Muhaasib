@@ -100,7 +100,7 @@ public class GetInventoryExportHandler : IRequestHandler<GetInventoryExportQuery
 
                 physicalRows.Add(new PhysicalInventoryExportRowDto(
                     Item: p.Name,
-                    Category: p.Category,
+                    Category: p.Category ?? "Uncategorized",
                     Quantity: quantity,
                     PurchasePrice: purchasePrice,
                     SellingPrice: p.SellPrice,

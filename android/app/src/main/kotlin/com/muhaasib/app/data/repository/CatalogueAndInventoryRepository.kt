@@ -91,6 +91,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     allowDecimalQty = dto.allowDecimalQty ?: false,
                     secondaryUnitOfMeasure = dto.secondaryUnitOfMeasure,
                     secondaryToBaseFactor = dto.secondaryToBaseFactor,
+                    mrp = dto.mrp,
+                    exchangePrice = dto.exchangePrice,
                 )
             },
         )
@@ -157,6 +159,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     allowDecimalQty = dto.allowDecimalQty ?: false,
                     secondaryUnitOfMeasure = dto.secondaryUnitOfMeasure,
                     secondaryToBaseFactor = dto.secondaryToBaseFactor,
+                    mrp = dto.mrp,
+                    exchangePrice = dto.exchangePrice,
                 )
             },
         )
@@ -209,12 +213,14 @@ class CatalogueAndInventoryRepository @Inject constructor(
         allowDecimalQty: Boolean = false,
         secondaryUnitOfMeasure: String? = null,
         secondaryToBaseFactor: BigDecimal? = null,
+        mrp: BigDecimal? = null,
+        exchangePrice: BigDecimal? = null,
     ): AppResult<String> = withContext(ioDispatcher) {
         val created = safeApiCall {
             apiProvider.productsApi().productsCreate(
                 CreateProductCommand(
                     name = name.trim(),
-                    category = category.trim(),
+                    category = category.trim().ifEmpty { null },
                     sellPrice = sellPrice,
                     purchasePrice = purchasePrice,
                     gstRate = gstRate,
@@ -227,6 +233,8 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     allowDecimalQty = allowDecimalQty,
                     secondaryUnitOfMeasure = secondaryUnitOfMeasure?.trim()?.ifEmpty { null },
                     secondaryToBaseFactor = secondaryToBaseFactor,
+                    mrp = mrp,
+                    exchangePrice = exchangePrice,
                 ),
             )
         }
@@ -282,13 +290,19 @@ class CatalogueAndInventoryRepository @Inject constructor(
         secondaryUnitOfMeasure: String? = null,
         secondaryToBaseFactor: BigDecimal? = null,
         clearSecondaryUnit: Boolean = false,
+        mrp: BigDecimal? = null,
+        exchangePrice: BigDecimal? = null,
+        clearMrp: Boolean = false,
+        clearExchangePrice: Boolean = false,
     ): AppResult<Unit> = withContext(ioDispatcher) {
+        val trimmedCategory = category.trim()
         val updated = safeApiCall {
             apiProvider.productsApi().productsUpdate(
                 id = productId,
                 updateProductBody = UpdateProductBody(
                     name = name.trim(),
-                    category = category.trim(),
+                    category = trimmedCategory.ifEmpty { null },
+                    clearCategory = trimmedCategory.isEmpty(),
                     sellPrice = sellPrice,
                     purchasePrice = purchasePrice,
                     gstRate = gstRate,
@@ -303,6 +317,10 @@ class CatalogueAndInventoryRepository @Inject constructor(
                     secondaryUnitOfMeasure = secondaryUnitOfMeasure?.trim()?.ifEmpty { null },
                     secondaryToBaseFactor = secondaryToBaseFactor,
                     clearSecondaryUnit = clearSecondaryUnit,
+                    mrp = mrp,
+                    exchangePrice = exchangePrice,
+                    clearMrp = clearMrp,
+                    clearExchangePrice = clearExchangePrice,
                 ),
             )
         }

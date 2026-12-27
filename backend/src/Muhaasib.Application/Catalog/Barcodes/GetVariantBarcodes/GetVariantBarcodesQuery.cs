@@ -49,6 +49,8 @@ public class GetVariantBarcodesHandler : IRequestHandler<GetVariantBarcodesQuery
                 null,
                 null,
                 null,
+                null,
+                null,
                 null))
             .ToListAsync(ct);
     }

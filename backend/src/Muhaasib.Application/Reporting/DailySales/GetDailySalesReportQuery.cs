@@ -337,7 +337,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
         // 4. Sales by Category (all tenant catalog + sold categories, zero-filled if no sales)
         var catalogCategories = await _db.Set<Product>()
             .AsNoTracking()
-            .Select(p => p.Category)
+            .Select(p => p.Category ?? "Uncategorized")
             .Distinct()
             .ToListAsync(ct);
 

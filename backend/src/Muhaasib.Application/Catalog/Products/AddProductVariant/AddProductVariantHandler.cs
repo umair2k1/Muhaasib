@@ -59,7 +59,9 @@ public class AddProductVariantHandler : IRequestHandler<AddProductVariantCommand
             request.IsDefault,
             _clock.GetUtcNow(),
             request.WholesalePrice,
-            request.MinimumSellingPrice);
+            request.MinimumSellingPrice,
+            mrp: request.Mrp ?? product.Mrp,
+            exchangePrice: request.ExchangePrice ?? product.ExchangePrice);
 
         if (request.UnitOfMeasure is not null || request.AllowDecimalQty.HasValue
             || request.SecondaryUnitOfMeasure is not null || request.SecondaryToBaseFactor.HasValue)

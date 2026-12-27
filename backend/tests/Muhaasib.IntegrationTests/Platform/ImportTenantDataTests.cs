@@ -170,7 +170,7 @@ public class ImportTenantDataTests : IAsyncLifetime
             customer.Id, customer.Name, null,
             50000m, 4500m, 4500m, 59000m, 0m, 59000m,
             "Cash", null, null, _userId);
-        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category, 1, 50000m, 40000m, "85171200", false, 50000m, 4500m, 4500m, "350000000000010");
+        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category ?? "Uncategorized", 1, 50000m, 40000m, "85171200", false, 50000m, 4500m, 4500m, "350000000000010");
         saleA.AddItem(itemA);
         db.Sales.Add(saleA);
         _saleAId = saleA.Id;
@@ -180,7 +180,7 @@ public class ImportTenantDataTests : IAsyncLifetime
             customer.Id, customer.Name, null,
             50000m, 4500m, 4500m, 59000m, 0m, 59000m,
             "UPI", null, null, _userId);
-        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category, 1, 50000m, 40000m, "85171200", false, 50000m, 4500m, 4500m, "350000000000020");
+        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category ?? "Uncategorized", 1, 50000m, 40000m, "85171200", false, 50000m, 4500m, 4500m, "350000000000020");
         saleB.AddItem(itemB);
         db.Sales.Add(saleB);
         _saleBId = saleB.Id;

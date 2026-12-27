@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -84,6 +85,7 @@ import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
 import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
@@ -249,6 +251,7 @@ fun InvoiceExtractionSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -385,6 +388,10 @@ fun InvoiceExtractionSheet(
     if (state.showRejectDialog) {
         AlertDialog(
             onDismissRequest = onDismissRejectDialog,
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .imePadding(),
             title = { Text(stringResource(R.string.ocr_discard_draft)) },
             text = {
                 OutlinedTextField(

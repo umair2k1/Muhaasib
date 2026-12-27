@@ -434,11 +434,15 @@ class OfflineSyncEngine @Inject constructor(
                     overridePricePerUnit = it.overridePricePerUnit,
                     productVariantId = it.productVariantId,
                     unit = it.enteredUnit ?: it.unit,
+                    priceTier = it.priceTier,
+                    discountPercent = it.discountPercent,
+                    discountAmount = it.discountAmount,
                 )
             },
             customerId = resolvedCustomerId,
             walkInCustomerName = payload.walkInCustomerName,
             invoiceDiscount = payload.invoiceDiscount,
+            invoiceDiscountPercent = payload.invoiceDiscountPercent,
             invoiceType = payload.invoiceType,
             payments = payload.payments.map {
                 CheckoutPayment(

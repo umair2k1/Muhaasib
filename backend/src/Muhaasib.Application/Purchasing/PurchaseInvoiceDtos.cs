@@ -1,7 +1,25 @@
 namespace Muhaasib.Application.Purchasing;
 
+public record InlineNewProductInput(
+    string Name,
+    string? Category = null,
+    Guid? CategoryId = null,
+    decimal SellPrice = 0m,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null,
+    decimal? WholesalePrice = null,
+    decimal? MinimumSellingPrice = null,
+    decimal GstRate = 0m,
+    bool IsTaxable = true,
+    string? HsnCode = null,
+    string? Barcode = null,
+    string? UnitOfMeasure = null,
+    bool AllowDecimalQty = false,
+    bool IsSerialized = false,
+    int? WarrantyMonths = null);
+
 public record PurchaseInvoiceLineInput(
-    Guid ProductId,
+    Guid? ProductId,
     decimal Qty,
     decimal PurchaseRate,
     Guid? ProductVariantId = null,
@@ -10,7 +28,8 @@ public record PurchaseInvoiceLineInput(
     decimal GstRate = 0m,
     bool IsTaxCreditable = true,
     IReadOnlyList<string>? Imeis = null,
-    string? Unit = null);
+    string? Unit = null,
+    InlineNewProductInput? NewProduct = null);
 
 public record PurchaseInvoiceLineDto(
     Guid Id,

@@ -48,6 +48,7 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public DbSet<Product> Products => Set<Product>();
     public DbSet<ProductVariant> ProductVariants => Set<ProductVariant>();
     public DbSet<ProductBarcode> ProductBarcodes => Set<ProductBarcode>();
+    public DbSet<ExternalBarcodeCache> ExternalBarcodeCaches => Set<ExternalBarcodeCache>();
     public DbSet<BranchInventory> BranchInventories => Set<BranchInventory>();
     public DbSet<InventoryCostPool> InventoryCostPools => Set<InventoryCostPool>();
     public DbSet<InventoryCostHistory> InventoryCostHistories => Set<InventoryCostHistory>();

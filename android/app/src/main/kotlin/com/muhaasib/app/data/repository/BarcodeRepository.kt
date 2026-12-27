@@ -1,7 +1,9 @@
 package com.muhaasib.app.data.repository
 
 import com.muhaasib.app.api.generated.models.AddProductBarcodeBody
+import com.muhaasib.app.api.generated.models.BarcodeLookupResponseDto
 import com.muhaasib.app.api.generated.models.GenerateInternalBarcodeBody
+import com.muhaasib.app.api.generated.models.HsnReferenceItem
 import com.muhaasib.app.api.generated.models.PosBarcodeLookupDto
 import com.muhaasib.app.api.generated.models.ProductBarcodeDto
 import com.muhaasib.app.api.generated.models.ProductVariantDto
@@ -72,6 +74,8 @@ class BarcodeRepository @Inject constructor(
                         gstRate = dto.gstRate,
                         hsnCode = dto.hsnCode,
                         syncedBranchId = effectiveBranchId,
+                        mrp = dto.mrp,
+                        exchangePrice = dto.exchangePrice,
                     )
                 }
                 val commit = cacheCoordinator.commitScopeIfLatest(
@@ -157,6 +161,38 @@ class BarcodeRepository @Inject constructor(
                 matchedBarcode = bc.barcode,
                 barcodeType = bc.barcodeType,
                 format = bc.format,
+                mrp = bc.mrp ?: inv?.mrp ?: prod?.mrp,
+                exchangePrice = bc.exchangePrice ?: inv?.exchangePrice ?: prod?.exchangePrice,
+            )
+        }
+    }
+
+    suspend fun lookupExternalBarcode(
+        code: String,
+        refresh: Boolean = false,
+    ): AppResult<BarcodeLookupResponseDto> = withContext(ioDispatcher) {
+        val trimmed = code.trim()
+        if (trimmed.isEmpty()) {
+            return@withContext AppResult.Failure(
+                ApiError(code = "barcode_lookup_invalid", message = "Enter a valid barcode."),
+            )
+        }
+        safeApiCall {
+            apiProvider.catalogLookupApi().catalogLookupLookupBarcode(
+                code = trimmed,
+                refresh = refresh,
+            )
+        }
+    }
+
+    suspend fun searchHsn(
+        query: String,
+        limit: Int = 25,
+    ): AppResult<List<HsnReferenceItem>> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.catalogLookupApi().catalogLookupSearchHsn(
+                q = query.trim().ifEmpty { null },
+                limit = limit,
             )
         }
     }

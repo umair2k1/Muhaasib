@@ -10,11 +10,22 @@ public class CreateProductValidator : AbstractValidator<CreateProductCommand>
             .NotEmpty().WithMessage("Product name is required.");
 
         RuleFor(x => x.Category)
-            .NotEmpty().WithMessage("Product category is required.")
-            .Must(c => !string.IsNullOrWhiteSpace(c) && c.Trim().Length <= 100)
+            .Must(c => c!.Trim().Length <= 100)
             .WithErrorCode("invalid_product_category")
-            .WithMessage("Product category is required and must be 100 characters or fewer.")
-            .When(x => !x.CategoryId.HasValue || !string.IsNullOrWhiteSpace(x.Category));
+            .WithMessage("Product category must be 100 characters or fewer.")
+            .When(x => !string.IsNullOrWhiteSpace(x.Category));
+
+        RuleFor(x => x.Mrp)
+            .GreaterThanOrEqualTo(0)
+            .WithErrorCode("invalid_mrp")
+            .WithMessage("MRP cannot be negative.")
+            .When(x => x.Mrp.HasValue);
+
+        RuleFor(x => x.ExchangePrice)
+            .GreaterThanOrEqualTo(0)
+            .WithErrorCode("invalid_exchange_price")
+            .WithMessage("Exchange price cannot be negative.")
+            .When(x => x.ExchangePrice.HasValue);
 
         RuleForEach(x => x.Variants).ChildRules(v =>
         {
@@ -22,6 +33,8 @@ public class CreateProductValidator : AbstractValidator<CreateProductCommand>
             v.RuleFor(i => i.Name).NotEmpty().MaximumLength(150);
             v.RuleFor(i => i.SellPrice).GreaterThanOrEqualTo(0);
             v.RuleFor(i => i.PurchasePrice).GreaterThanOrEqualTo(0);
+            v.RuleFor(i => i.Mrp).GreaterThanOrEqualTo(0).When(i => i.Mrp.HasValue);
+            v.RuleFor(i => i.ExchangePrice).GreaterThanOrEqualTo(0).When(i => i.ExchangePrice.HasValue);
         });
 
         RuleFor(x => x.SellPrice)

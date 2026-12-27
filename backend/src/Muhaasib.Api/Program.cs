@@ -150,6 +150,51 @@ builder.Services.AddScoped<Muhaasib.Application.Platform.Backups.IBackupArtifact
 // Optional OCR/AI Invoice Extraction module (§21 — disabled by default in appsettings.json)
 builder.Services.AddInvoiceOcrModule(builder.Configuration);
 
+// External open-API barcode lookup chain (tenant-cached in PostgreSQL)
+builder.Services.Configure<Muhaasib.Application.Catalog.Barcodes.BarcodeLookupOptions>(
+    builder.Configuration.GetSection(Muhaasib.Application.Catalog.Barcodes.BarcodeLookupOptions.SectionName));
+var barcodeLookupOpts = builder.Configuration
+    .GetSection(Muhaasib.Application.Catalog.Barcodes.BarcodeLookupOptions.SectionName)
+    .Get<Muhaasib.Application.Catalog.Barcodes.BarcodeLookupOptions>() ?? new();
+var barcodeTimeout = TimeSpan.FromSeconds(Math.Clamp(barcodeLookupOpts.TimeoutSeconds, 1, 15));
+var barcodeUa = string.IsNullOrWhiteSpace(barcodeLookupOpts.UserAgent) ? "Muhaasib/1.0" : barcodeLookupOpts.UserAgent.Trim();
+
+builder.Services.AddHttpClient<Muhaasib.Infrastructure.Catalog.BarcodeLookup.OpenProductsFactsProvider>(c =>
+{
+    c.Timeout = barcodeTimeout;
+    c.DefaultRequestHeaders.UserAgent.ParseAdd(barcodeUa);
+});
+builder.Services.AddHttpClient<Muhaasib.Infrastructure.Catalog.BarcodeLookup.OpenFoodFactsProvider>(c =>
+{
+    c.Timeout = barcodeTimeout;
+    c.DefaultRequestHeaders.UserAgent.ParseAdd(barcodeUa);
+});
+builder.Services.AddHttpClient<Muhaasib.Infrastructure.Catalog.BarcodeLookup.OpenBeautyFactsProvider>(c =>
+{
+    c.Timeout = barcodeTimeout;
+    c.DefaultRequestHeaders.UserAgent.ParseAdd(barcodeUa);
+});
+builder.Services.AddHttpClient<Muhaasib.Infrastructure.Catalog.BarcodeLookup.UpcItemDbProvider>(c =>
+{
+    c.Timeout = barcodeTimeout;
+    c.DefaultRequestHeaders.UserAgent.ParseAdd(barcodeUa);
+});
+builder.Services.AddHttpClient<Muhaasib.Infrastructure.Catalog.BarcodeLookup.SmartConsumerProductProvider>(c =>
+{
+    c.Timeout = barcodeTimeout;
+    c.DefaultRequestHeaders.UserAgent.ParseAdd(barcodeUa);
+});
+builder.Services.AddScoped<Muhaasib.Application.Catalog.Barcodes.IBarcodeLookupProvider>(sp =>
+    sp.GetRequiredService<Muhaasib.Infrastructure.Catalog.BarcodeLookup.SmartConsumerProductProvider>());
+builder.Services.AddScoped<Muhaasib.Application.Catalog.Barcodes.IBarcodeLookupProvider>(sp =>
+    sp.GetRequiredService<Muhaasib.Infrastructure.Catalog.BarcodeLookup.OpenProductsFactsProvider>());
+builder.Services.AddScoped<Muhaasib.Application.Catalog.Barcodes.IBarcodeLookupProvider>(sp =>
+    sp.GetRequiredService<Muhaasib.Infrastructure.Catalog.BarcodeLookup.OpenFoodFactsProvider>());
+builder.Services.AddScoped<Muhaasib.Application.Catalog.Barcodes.IBarcodeLookupProvider>(sp =>
+    sp.GetRequiredService<Muhaasib.Infrastructure.Catalog.BarcodeLookup.OpenBeautyFactsProvider>());
+builder.Services.AddScoped<Muhaasib.Application.Catalog.Barcodes.IBarcodeLookupProvider>(sp =>
+    sp.GetRequiredService<Muhaasib.Infrastructure.Catalog.BarcodeLookup.UpcItemDbProvider>());
+
 // Hangfire Background Jobs (P-905, P-906)
 builder.Services.AddHangfireConfiguration(builder.Configuration);
 // MediatR Pipeline & Behaviors (P-109, P-114, P-307)

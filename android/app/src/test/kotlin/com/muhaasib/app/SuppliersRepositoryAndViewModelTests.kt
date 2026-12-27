@@ -24,6 +24,7 @@ import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.local.ProductCacheEntity
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.LandedCostMath
 import com.muhaasib.app.data.repository.PurchaseDocumentClassifications
@@ -95,6 +96,7 @@ class SuppliersRepositoryAndViewModelTests {
     private lateinit var apiProvider: MuhaasibApiProvider
     private lateinit var repository: SuppliersAndPurchasesRepository
     private lateinit var catalogueRepository: CatalogueAndInventoryRepository
+    private lateinit var barcodeRepository: BarcodeRepository
     private lateinit var networkMonitor: NetworkMonitor
     private lateinit var clock: ClockProvider
     private val createdViewModels = mutableListOf<ViewModel>()
@@ -133,6 +135,16 @@ class SuppliersRepositoryAndViewModelTests {
             apiProvider = apiProvider,
             productDao = db.productDao(),
             inventoryDao = db.inventoryDao(),
+            syncMetadataDao = db.syncMetadataDao(),
+            clock = clock,
+            cacheCoordinator = cacheCoordinator,
+            ioDispatcher = mainDispatcher,
+        )
+        barcodeRepository = BarcodeRepository(
+            apiProvider = apiProvider,
+            barcodeCacheDao = db.barcodeCacheDao(),
+            inventoryDao = db.inventoryDao(),
+            productDao = db.productDao(),
             syncMetadataDao = db.syncMetadataDao(),
             clock = clock,
             cacheCoordinator = cacheCoordinator,
@@ -442,7 +454,7 @@ class SuppliersRepositoryAndViewModelTests {
             }
         }
 
-        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock)
+        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock, barcodeRepository)
         createdViewModels += vm
         withTimeout(5_000) {
             vm.uiState.first { it.suppliers.isNotEmpty() }
@@ -531,7 +543,7 @@ class SuppliersRepositoryAndViewModelTests {
             }
         }
 
-        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock)
+        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock, barcodeRepository)
         createdViewModels += vm
         withTimeout(5_000) {
             vm.uiState.first { it.suppliers.isNotEmpty() && it.products.isNotEmpty() }
@@ -642,7 +654,7 @@ class SuppliersRepositoryAndViewModelTests {
             }
         }
 
-        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock)
+        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock, barcodeRepository)
         createdViewModels += vm
         val loaded = withTimeout(5_000) { vm.uiState.first { it.purchases.isNotEmpty() } }
         val purchase = loaded.purchases.first()

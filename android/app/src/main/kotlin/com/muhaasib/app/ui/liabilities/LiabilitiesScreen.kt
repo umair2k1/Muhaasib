@@ -69,6 +69,7 @@ import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import com.muhaasib.app.ui.components.rememberActiveLocale
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
@@ -388,7 +389,8 @@ fun LiabilitiesScreen(
             sheetState = sheetState,
             shape = MuhaasibShapeTokens.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
+    ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -548,6 +550,7 @@ private fun LiabilityEditorSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -700,6 +703,7 @@ private fun RecordRepaymentSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier

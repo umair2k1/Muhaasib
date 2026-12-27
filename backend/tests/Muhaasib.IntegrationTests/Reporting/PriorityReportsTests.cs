@@ -144,7 +144,7 @@ public class PriorityReportsTests : IAsyncLifetime
             _customerId, customer1.Name, null,
             847.46m, 76.27m, 76.27m, 1000m, 0m, 0m, PaymentMode.Credit, null, null, _ownerUserId, ToUtc(priorSaleDate, 11, 0));
         db.Sales.Add(priorSale);
-        db.SaleItems.Add(SaleItem.Create(_tenantId, priorSale.Id, flask.Id, flask.Name, flask.Category, 1, 1000m, 600m, "9617", false, 847.46m, 76.27m, 76.27m, null));
+        db.SaleItems.Add(SaleItem.Create(_tenantId, priorSale.Id, flask.Id, flask.Name, flask.Category ?? "Uncategorized", 1, 1000m, 600m, "9617", false, 847.46m, 76.27m, 76.27m, null));
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateDebit(_tenantId, _customerId, priorSale.Id, CustomerLedgerEntryType.Invoice, 1000m, _branchAId, priorSaleDate, priorSale.Id.ToString(), ToUtc(priorSaleDate, 11, 0)));
 
         // Day 1 - Branch A: Sale 1 (3000, Cash paid 3000)
@@ -153,8 +153,8 @@ public class PriorityReportsTests : IAsyncLifetime
             _customerId, customer1.Name, null,
             2542.37m, 228.81m, 228.82m, 3000m, 0m, 3000m, PaymentMode.Cash, null, null, _ownerUserId, ToUtc(_day1, 10, 0));
         db.Sales.Add(sale1);
-        db.SaleItems.Add(SaleItem.Create(_tenantId, sale1.Id, cooker.Id, cooker.Name, cooker.Category, 1, 3000m, 2000m, "7615", false, 2542.37m, 228.81m, 228.82m, null));
-        db.SaleItems.Add(SaleItem.Create(_tenantId, sale1.Id, emptyCatProduct.Id, "Free Lid Gift", emptyCatProduct.Category, 1, 0m, 100m, "7615", true, 0m, 0m, 0m, null));
+        db.SaleItems.Add(SaleItem.Create(_tenantId, sale1.Id, cooker.Id, cooker.Name, cooker.Category ?? "Uncategorized", 1, 3000m, 2000m, "7615", false, 2542.37m, 228.81m, 228.82m, null));
+        db.SaleItems.Add(SaleItem.Create(_tenantId, sale1.Id, emptyCatProduct.Id, "Free Lid Gift", emptyCatProduct.Category ?? "Uncategorized", 1, 0m, 100m, "7615", true, 0m, 0m, 0m, null));
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateDebit(_tenantId, _customerId, sale1.Id, CustomerLedgerEntryType.Invoice, 3000m, _branchAId, _day1, sale1.Id.ToString(), ToUtc(_day1, 10, 0)));
         db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, sale1.Id, 3000m, PaymentMode.Cash, _day1, _ownerUserId, ToUtc(_day1, 10, 0)));
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateCredit(_tenantId, _customerId, sale1.Id, CustomerLedgerEntryType.Payment, 3000m, _branchAId, _day1, sale1.Id.ToString(), ToUtc(_day1, 10, 0)));
@@ -166,7 +166,7 @@ public class PriorityReportsTests : IAsyncLifetime
             3389.83m, 305.08m, 305.09m, 4000m, 0m, 0m, PaymentMode.Credit, null, null, _ownerUserId, ToUtc(_day2, 12, 0));
         sale2.ApplyPayment(1500m);
         db.Sales.Add(sale2);
-        db.SaleItems.Add(SaleItem.Create(_tenantId, sale2.Id, flask.Id, flask.Name, flask.Category, 4, 1000m, 600m, "9617", false, 3389.83m, 305.08m, 305.09m, null));
+        db.SaleItems.Add(SaleItem.Create(_tenantId, sale2.Id, flask.Id, flask.Name, flask.Category ?? "Uncategorized", 4, 1000m, 600m, "9617", false, 3389.83m, 305.08m, 305.09m, null));
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateDebit(_tenantId, _customerId, sale2.Id, CustomerLedgerEntryType.Invoice, 4000m, _branchAId, _day2, sale2.Id.ToString(), ToUtc(_day2, 12, 0)));
 
         // Account payment of 2000 on day2 (1500 allocated to sale2, 500 unallocated -> MUST NOT double-count allocation!)
@@ -189,7 +189,7 @@ public class PriorityReportsTests : IAsyncLifetime
             _customer2Id, customer2.Name, null,
             5084.75m, 457.62m, 457.63m, 6000m, 0m, 6000m, PaymentMode.UPI, null, null, _ownerUserId, ToUtc(_day3, 13, 0));
         db.Sales.Add(sale3);
-        db.SaleItems.Add(SaleItem.Create(_tenantId, sale3.Id, cooker.Id, cooker.Name, cooker.Category, 2, 3000m, 2000m, "7615", false, 5084.75m, 457.62m, 457.63m, null));
+        db.SaleItems.Add(SaleItem.Create(_tenantId, sale3.Id, cooker.Id, cooker.Name, cooker.Category ?? "Uncategorized", 2, 3000m, 2000m, "7615", false, 5084.75m, 457.62m, 457.63m, null));
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateDebit(_tenantId, _customer2Id, sale3.Id, CustomerLedgerEntryType.Invoice, 6000m, _branchBId, _day3, sale3.Id.ToString(), ToUtc(_day3, 13, 0)));
         db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, sale3.Id, 6000m, PaymentMode.UPI, _day3, _ownerUserId, ToUtc(_day3, 13, 0)));
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateCredit(_tenantId, _customer2Id, sale3.Id, CustomerLedgerEntryType.Payment, 6000m, _branchBId, _day3, sale3.Id.ToString(), ToUtc(_day3, 13, 0)));
@@ -290,7 +290,7 @@ public class PriorityReportsTests : IAsyncLifetime
             null, "Walk-in Disc", null,
             847.46m, 76.27m, 76.27m, 900m, 100m, 900m, PaymentMode.Cash, null, null, _ownerUserId, ToUtc(decDay1, 10, 0));
         db.Sales.Add(discSale);
-        db.SaleItems.Add(SaleItem.Create(_tenantId, discSale.Id, flask.Id, flask.Name, flask.Category, 1, 1000m, 600m, "9617", false, 847.46m, 76.27m, 76.27m, null));
+        db.SaleItems.Add(SaleItem.Create(_tenantId, discSale.Id, flask.Id, flask.Name, flask.Category ?? "Uncategorized", 1, 1000m, 600m, "9617", false, 847.46m, 76.27m, 76.27m, null));
         db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, discSale.Id, 900m, PaymentMode.Cash, decDay1, _ownerUserId, ToUtc(decDay1, 10, 0)));
 
         // 2) Walk-in paid invoice sold on decDay1 (500 Cash), voided on decDay3 via AuditLogEntry
@@ -311,7 +311,7 @@ public class PriorityReportsTests : IAsyncLifetime
             null, "Walk-in Refund", null,
             423.73m, 38.13m, 38.14m, 500m, 0m, 500m, PaymentMode.Cash, null, null, _ownerUserId, ToUtc(decDay1, 12, 0));
         db.Sales.Add(walkInRef);
-        db.SaleItems.Add(SaleItem.Create(_tenantId, walkInRef.Id, flask.Id, flask.Name, flask.Category, 1, 500m, 300m, "9617", false, 423.73m, 38.13m, 38.14m, null));
+        db.SaleItems.Add(SaleItem.Create(_tenantId, walkInRef.Id, flask.Id, flask.Name, flask.Category ?? "Uncategorized", 1, 500m, 300m, "9617", false, 423.73m, 38.13m, 38.14m, null));
         db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, walkInRef.Id, 500m, PaymentMode.Cash, decDay1, _ownerUserId, ToUtc(decDay1, 12, 0)));
         db.AuditLogEntries.Add(AuditLogEntry.Create(
             _tenantId, _branchAId, "corr-wref", _ownerUserId, "sale.refunded", "Sale", walkInRef.Id.ToString(),

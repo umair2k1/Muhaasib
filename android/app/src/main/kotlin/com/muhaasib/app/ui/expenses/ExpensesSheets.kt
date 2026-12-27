@@ -68,6 +68,7 @@ import com.muhaasib.app.ui.components.FilterSheet
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
 import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -193,6 +194,7 @@ internal fun QuickExpenseSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -586,6 +588,7 @@ internal fun ExpenseDetailSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -745,10 +748,12 @@ internal fun CategoryEditSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -813,10 +818,12 @@ internal fun DateRangeFilterSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

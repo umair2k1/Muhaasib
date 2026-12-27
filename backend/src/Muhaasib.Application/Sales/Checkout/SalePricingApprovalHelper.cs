@@ -68,6 +68,15 @@ internal static class SalePricingApprovalHelper
         foreach (var line in mspLines)
         {
             var msp = line.MinimumSellingPrice!.Value;
+            // Owner-configured ExchangePrice is explicitly allowed below MinimumSellingPrice when not discounted further.
+            if (line.PriceTier == PriceTier.Exchange
+                && (!line.OverridePricePerUnit.HasValue || line.OverridePricePerUnit.Value >= line.StandardPricePerUnit)
+                && line.DiscountAmount <= 0m
+                && line.DiscountPercent <= 0m
+                && (!hasInvoiceDiscount || invoiceDiscount <= 0m))
+            {
+                continue;
+            }
             // If an owner-configured savings special price is already below MSP and the line was not
             // overridden or discounted below that special price, allow it without worker below-MSP approval.
             if (line.IsSavingsSpecialPriceApplied && line.SavingsSpecialPriceSnapshot.HasValue)

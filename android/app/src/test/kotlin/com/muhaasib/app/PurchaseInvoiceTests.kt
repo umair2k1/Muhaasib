@@ -21,6 +21,7 @@ import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.core.security.StoredSession
 import com.muhaasib.app.data.local.MuhaasibDatabase
 import com.muhaasib.app.data.local.ProductCacheEntity
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.PurchaseDocumentClassifications
 import com.muhaasib.app.data.repository.PurchaseInvoiceLineMathInput
@@ -80,6 +81,7 @@ class PurchaseInvoiceTests {
     private lateinit var sessionVault: SessionVault
     private lateinit var repository: SuppliersAndPurchasesRepository
     private lateinit var catalogueRepository: CatalogueAndInventoryRepository
+    private lateinit var barcodeRepository: BarcodeRepository
     private lateinit var networkMonitor: NetworkMonitor
     private lateinit var clock: ClockProvider
     private val createdViewModels = mutableListOf<ViewModel>()
@@ -112,6 +114,16 @@ class PurchaseInvoiceTests {
             apiProvider = apiProvider,
             productDao = db.productDao(),
             inventoryDao = db.inventoryDao(),
+            syncMetadataDao = db.syncMetadataDao(),
+            clock = clock,
+            cacheCoordinator = coordinator,
+            ioDispatcher = mainDispatcher,
+        )
+        barcodeRepository = BarcodeRepository(
+            apiProvider = apiProvider,
+            barcodeCacheDao = db.barcodeCacheDao(),
+            inventoryDao = db.inventoryDao(),
+            productDao = db.productDao(),
             syncMetadataDao = db.syncMetadataDao(),
             clock = clock,
             cacheCoordinator = coordinator,
@@ -260,7 +272,7 @@ class PurchaseInvoiceTests {
             }
         }
 
-        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock)
+        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, networkMonitor, clock, barcodeRepository)
         createdViewModels += vm
         withTimeout(5_000) { vm.uiState.first { it.products.isNotEmpty() } }
 
@@ -337,7 +349,7 @@ class PurchaseInvoiceTests {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":30}""")
         }
-        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, offlineMonitor, clock)
+        val vm = SuppliersViewModel(repository, catalogueRepository, sessionVault, offlineMonitor, clock, barcodeRepository)
         createdViewModels += vm
         vm.openNewPurchaseInvoiceDialog()
         vm.submitPurchaseInvoice()

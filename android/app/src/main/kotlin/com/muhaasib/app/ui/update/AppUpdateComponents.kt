@@ -38,6 +38,7 @@ import com.muhaasib.app.core.update.AppUpdateUiState
 import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import java.util.Locale
 
@@ -169,6 +170,7 @@ fun AppUpdateBottomSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier

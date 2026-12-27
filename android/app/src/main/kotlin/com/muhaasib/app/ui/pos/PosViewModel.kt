@@ -49,6 +49,11 @@ import java.math.RoundingMode
 import java.util.UUID
 import javax.inject.Inject
 
+enum class DiscountInputMode {
+    AMOUNT,
+    PERCENT,
+}
+
 data class PosCartLine(
     val productId: String,
     val name: String,
@@ -61,6 +66,11 @@ data class PosCartLine(
     val uom: EffectiveUom = EffectiveUom(),
     val enteredQty: BigDecimal = qty,
     val selectedUnit: String = uom.baseUnit,
+    val mrp: BigDecimal? = null,
+    val exchangePrice: BigDecimal? = null,
+    val useExchangePrice: Boolean = false,
+    val discountMode: DiscountInputMode = DiscountInputMode.AMOUNT,
+    val discountText: String = "",
 ) {
     val lineKey: String
         get() = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
@@ -72,8 +82,46 @@ data class PosCartLine(
             "$name ($variantName)"
         }
 
+    val activeUnitPrice: BigDecimal
+        get() = if (useExchangePrice && exchangePrice != null) exchangePrice else unitPrice
+
+    val priceTier: String?
+        get() = if (useExchangePrice && exchangePrice != null) "Exchange" else null
+
+    val lineGross: BigDecimal
+        get() = QuantityUtils.calculateLineTotal(qty, activeUnitPrice)
+
+    val lineDiscountAmount: BigDecimal
+        get() {
+            val raw = discountText.trim()
+            if (raw.isEmpty()) return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+            val parsed = parseBoundedNonNegativeMoney(raw) ?: return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+            return when (discountMode) {
+                DiscountInputMode.AMOUNT -> parsed.min(lineGross).setScale(2, RoundingMode.HALF_UP)
+                DiscountInputMode.PERCENT -> {
+                    val pct = parsed.min(BigDecimal(100))
+                    lineGross.multiply(pct)
+                        .divide(BigDecimal(100), 2, RoundingMode.HALF_UP)
+                }
+            }
+        }
+
+    val effectiveDiscountPercent: BigDecimal?
+        get() {
+            if (discountMode != DiscountInputMode.PERCENT) return null
+            val parsed = parseBoundedNonNegativeMoney(discountText.trim()) ?: return null
+            return if (parsed > BigDecimal.ZERO) parsed else null
+        }
+
+    val effectiveDiscountAmount: BigDecimal?
+        get() {
+            if (discountMode != DiscountInputMode.AMOUNT) return null
+            val parsed = parseBoundedNonNegativeMoney(discountText.trim()) ?: return null
+            return if (parsed > BigDecimal.ZERO) parsed else null
+        }
+
     val lineTotal: BigDecimal
-        get() = QuantityUtils.calculateLineTotal(qty, unitPrice)
+        get() = lineGross.subtract(lineDiscountAmount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
 
     val formattedEnteredQty: String
         get() = QuantityUtils.format(enteredQty, selectedUnit)
@@ -114,6 +162,7 @@ data class PosUiState(
     val selectedCustomer: CustomerCacheEntity? = null,
     val customers: List<CustomerCacheEntity> = emptyList(),
     val invoiceDiscountText: String = "0",
+    val invoiceDiscountMode: DiscountInputMode = DiscountInputMode.AMOUNT,
     val paymentMode: String = "Cash",
     val amountPaidText: String = "",
     val paymentReferenceText: String = "",
@@ -131,7 +180,17 @@ data class PosUiState(
             .setScale(2, RoundingMode.HALF_UP)
 
     val discount: BigDecimal
-        get() = parseBoundedNonNegativeMoney(invoiceDiscountText) ?: BigDecimal.ZERO
+        get() {
+            val raw = parseBoundedNonNegativeMoney(invoiceDiscountText) ?: return BigDecimal.ZERO
+            return when (invoiceDiscountMode) {
+                DiscountInputMode.AMOUNT -> raw.min(subtotal).setScale(2, RoundingMode.HALF_UP)
+                DiscountInputMode.PERCENT -> {
+                    val pct = raw.min(BigDecimal(100))
+                    subtotal.multiply(pct)
+                        .divide(BigDecimal(100), 2, RoundingMode.HALF_UP)
+                }
+            }
+        }
 
     val estimatedNetTotal: BigDecimal
         get() = subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
@@ -164,6 +223,7 @@ class PosViewModel @Inject constructor(
         val customerId: String?,
         val walkInCustomerName: String?,
         val discount: BigDecimal,
+        val discountPercent: BigDecimal?,
         val payments: List<Pair<String, BigDecimal>>,
         val dueDate: String?,
     )
@@ -176,6 +236,7 @@ class PosViewModel @Inject constructor(
         val cart: List<PosCartLine> = emptyList(),
         val selectedCustomer: CustomerCacheEntity? = null,
         val invoiceDiscountText: String = "0",
+        val invoiceDiscountMode: DiscountInputMode = DiscountInputMode.AMOUNT,
         val paymentMode: String = "Cash",
         val amountPaidText: String = "",
         val paymentReferenceText: String = "",
@@ -249,6 +310,7 @@ class PosViewModel @Inject constructor(
             selectedCustomer = local.selectedCustomer,
             customers = customers,
             invoiceDiscountText = local.invoiceDiscountText,
+            invoiceDiscountMode = local.invoiceDiscountMode,
             paymentMode = local.paymentMode,
             amountPaidText = local.amountPaidText,
             paymentReferenceText = local.paymentReferenceText,
@@ -351,6 +413,8 @@ class PosViewModel @Inject constructor(
             stockQty = match.stockQty ?: BigDecimal.ZERO,
             productVariantId = match.productVariantId,
             variantName = match.variantName,
+            mrp = match.mrp,
+            exchangePrice = match.exchangePrice,
         )
         mutableState.update { it.copy(pendingBarcodeMatches = emptyList()) }
     }
@@ -394,6 +458,8 @@ class PosViewModel @Inject constructor(
                 secondaryUnit = item.secondaryUnitOfMeasure,
                 secondaryToBaseFactor = item.secondaryToBaseFactor,
             ),
+            mrp = item.mrp,
+            exchangePrice = item.exchangePrice,
         )
     }
 
@@ -411,6 +477,8 @@ class PosViewModel @Inject constructor(
                 secondaryUnit = item.secondaryUnitOfMeasure,
                 secondaryToBaseFactor = item.secondaryToBaseFactor,
             ),
+            mrp = item.mrp,
+            exchangePrice = item.exchangePrice,
         )
     }
 
@@ -423,6 +491,8 @@ class PosViewModel @Inject constructor(
         productVariantId: String? = null,
         variantName: String? = null,
         uom: EffectiveUom = EffectiveUom(),
+        mrp: BigDecimal? = null,
+        exchangePrice: BigDecimal? = null,
     ) {
         if (mutableState.value.isSubmittingCheckout) return
         val targetKey = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
@@ -456,6 +526,8 @@ class PosViewModel @Inject constructor(
                     uom = uom,
                     enteredQty = BigDecimal.ONE,
                     selectedUnit = QuantityUtils.normalizeUnit(uom.baseUnit),
+                    mrp = mrp,
+                    exchangePrice = exchangePrice,
                 )
             }
             current.copy(cart = nextCart, error = null)
@@ -610,10 +682,59 @@ class PosViewModel @Inject constructor(
         }
     }
 
+    fun toggleLineExchangePrice(lineKeyOrProductId: String) {
+        if (mutableState.value.isSubmittingCheckout) return
+        mutableState.update { state ->
+            val nextCart = state.cart.map { line ->
+                val matches = line.lineKey == lineKeyOrProductId || (line.productVariantId == null && line.productId == lineKeyOrProductId)
+                if (!matches || line.exchangePrice == null) line
+                else line.copy(useExchangePrice = !line.useExchangePrice)
+            }
+            state.copy(cart = nextCart, error = null)
+        }
+    }
+
+    fun setLineDiscount(lineKeyOrProductId: String, mode: DiscountInputMode, rawText: String): String? {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout) return null
+        val target = current.cart.firstOrNull {
+            it.lineKey == lineKeyOrProductId || (it.productVariantId == null && it.productId == lineKeyOrProductId)
+        } ?: return null
+
+        val trimmed = rawText.trim()
+        if (trimmed.isNotEmpty()) {
+            val parsed = parseBoundedNonNegativeMoney(trimmed)
+                ?: return "Enter a valid non-negative discount."
+            if (mode == DiscountInputMode.PERCENT && parsed > BigDecimal(100)) {
+                return "Discount percent must be between 0 and 100."
+            }
+            if (mode == DiscountInputMode.AMOUNT && parsed > target.lineGross) {
+                return "Discount cannot exceed item amount (${target.lineGross.toPlainString()})."
+            }
+        }
+        mutableState.update { state ->
+            val nextCart = state.cart.map { line ->
+                if (line.lineKey == target.lineKey) {
+                    line.copy(discountMode = mode, discountText = trimmed)
+                } else {
+                    line
+                }
+            }
+            state.copy(cart = nextCart, error = null)
+        }
+        return null
+    }
+
     fun onDiscountChanged(value: String) {
         val current = mutableState.value
         if (current.isSubmittingCheckout || current.invoiceDiscountText == value) return
         mutableState.update { it.copy(invoiceDiscountText = value, error = null) }
+    }
+
+    fun onDiscountModeChanged(mode: DiscountInputMode) {
+        val current = mutableState.value
+        if (current.isSubmittingCheckout || current.invoiceDiscountMode == mode) return
+        mutableState.update { it.copy(invoiceDiscountMode = mode, invoiceDiscountText = "0", error = null) }
     }
 
     fun onPaymentModeSelected(mode: String) {
@@ -710,7 +831,7 @@ class PosViewModel @Inject constructor(
         if (draft.cart.isEmpty()) return
 
         val rawDiscount = draft.invoiceDiscountText.trim()
-        val discount = if (rawDiscount.isEmpty()) {
+        val parsedDiscountInput = if (rawDiscount.isEmpty()) {
             BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
         } else {
             parseBoundedNonNegativeMoney(rawDiscount) ?: run {
@@ -720,10 +841,56 @@ class PosViewModel @Inject constructor(
                 return
             }
         }
+        if (draft.invoiceDiscountMode == DiscountInputMode.PERCENT && parsedDiscountInput > BigDecimal(100)) {
+            mutableState.update {
+                it.copy(error = ApiError(code = "invalid_invoice_discount", message = "Invoice discount percent must be between 0 and 100."))
+            }
+            return
+        }
+
+        // Validate any line-level discounts before submitting.
+        draft.cart.forEach { line ->
+            val rawLineDisc = line.discountText.trim()
+            if (rawLineDisc.isNotEmpty()) {
+                val parsed = parseBoundedNonNegativeMoney(rawLineDisc) ?: run {
+                    mutableState.update {
+                        it.copy(error = ApiError(code = "validation_error", message = "Invalid discount on '${line.displayName}'."))
+                    }
+                    return
+                }
+                if (line.discountMode == DiscountInputMode.PERCENT && parsed > BigDecimal(100)) {
+                    mutableState.update {
+                        it.copy(error = ApiError(code = "validation_error", message = "Discount percent on '${line.displayName}' must be 0–100."))
+                    }
+                    return
+                }
+                if (line.discountMode == DiscountInputMode.AMOUNT && parsed > line.lineGross) {
+                    mutableState.update {
+                        it.copy(error = ApiError(code = "validation_error", message = "Discount on '${line.displayName}' exceeds item amount."))
+                    }
+                    return
+                }
+            }
+        }
 
         val subtotal = draft.cart.fold(BigDecimal.ZERO) { acc, line -> acc.add(line.lineTotal) }
             .setScale(2, RoundingMode.HALF_UP)
-        val netEstimate = subtotal.subtract(discount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+        val invoiceDiscountAmount = if (draft.invoiceDiscountMode == DiscountInputMode.AMOUNT) {
+            parsedDiscountInput
+        } else {
+            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+        }
+        val invoiceDiscountPercent = if (draft.invoiceDiscountMode == DiscountInputMode.PERCENT && parsedDiscountInput > BigDecimal.ZERO) {
+            parsedDiscountInput
+        } else {
+            null
+        }
+        val computedDiscountForEstimate = if (draft.invoiceDiscountMode == DiscountInputMode.PERCENT) {
+            subtotal.multiply(parsedDiscountInput).divide(BigDecimal(100), 2, RoundingMode.HALF_UP)
+        } else {
+            parsedDiscountInput
+        }
+        val netEstimate = subtotal.subtract(computedDiscountForEstimate).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
         val paidAmount = if (draft.paymentMode == "Credit") {
             BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
         } else {
@@ -762,6 +929,9 @@ class PosViewModel @Inject constructor(
                 qty = it.enteredQty,
                 productVariantId = it.productVariantId,
                 unit = it.selectedUnit,
+                priceTier = it.priceTier,
+                discountPercent = it.effectiveDiscountPercent,
+                discountAmount = it.effectiveDiscountAmount,
             )
         }
         val submittedCustomerId = draft.selectedCustomer?.id
@@ -784,7 +954,8 @@ class PosViewModel @Inject constructor(
             lines = linesToSend,
             customerId = submittedCustomerId,
             walkInCustomerName = walkInCustomerName,
-            discount = discount,
+            discount = invoiceDiscountAmount,
+            discountPercent = invoiceDiscountPercent,
             payments = payments.map { it.paymentMode to it.amount },
             dueDate = effectiveDueDate,
         )
@@ -810,7 +981,10 @@ class PosViewModel @Inject constructor(
                     unitOfMeasure = it.uom.baseUnit,
                     enteredQty = it.enteredQty,
                     enteredUnit = it.selectedUnit,
-                    unitPrice = it.unitPrice,
+                    unitPrice = it.activeUnitPrice,
+                    priceTier = it.priceTier,
+                    discountPercent = it.effectiveDiscountPercent,
+                    discountAmount = it.effectiveDiscountAmount,
                 )
             }
             val paymentRef = draft.paymentReferenceText.trim().takeIf { it.isNotEmpty() }
@@ -833,7 +1007,7 @@ class PosViewModel @Inject constructor(
                 PrintableReceiptLine(
                     name = it.displayName,
                     qty = it.qty,
-                    unitPrice = it.unitPrice,
+                    unitPrice = it.activeUnitPrice,
                     lineTotal = it.lineTotal,
                     unitLabel = it.uom.baseUnit,
                 )
@@ -858,7 +1032,8 @@ class PosViewModel @Inject constructor(
                         lines = offlineLines,
                         customerId = submittedCustomerId,
                         walkInCustomerName = walkInCustomerName,
-                        invoiceDiscount = discount,
+                        invoiceDiscount = invoiceDiscountAmount,
+                        invoiceDiscountPercent = invoiceDiscountPercent,
                         payments = offlinePayments,
                         description = null,
                         estimatedGrandTotal = netEstimate,
@@ -876,7 +1051,7 @@ class PosViewModel @Inject constructor(
                             dateTimeText = receiptDateText,
                             customerName = customerLabel,
                             lines = receiptLines,
-                            invoiceDiscount = discount,
+                            invoiceDiscount = computedDiscountForEstimate,
                             grandTotal = netEstimate,
                             amountPaid = paidAmount,
                             balanceDue = balance,
@@ -891,6 +1066,7 @@ class PosViewModel @Inject constructor(
                                 isSubmittingCheckout = false,
                                 cart = emptyList(),
                                 invoiceDiscountText = "0",
+                                invoiceDiscountMode = DiscountInputMode.AMOUNT,
                                 amountPaidText = "",
                                 paymentReferenceText = "",
                                 maskedPayerDetailsText = "",
@@ -938,7 +1114,8 @@ class PosViewModel @Inject constructor(
                 lines = linesToSend,
                 customerId = submittedCustomerId,
                 walkInCustomerName = walkInCustomerName,
-                invoiceDiscount = discount,
+                invoiceDiscount = invoiceDiscountAmount,
+                invoiceDiscountPercent = invoiceDiscountPercent,
                 payments = payments,
                 description = null,
                 branchId = submittedBranchId,
@@ -955,6 +1132,7 @@ class PosViewModel @Inject constructor(
                             isSubmittingCheckout = false,
                             cart = emptyList(),
                             invoiceDiscountText = "0",
+                            invoiceDiscountMode = DiscountInputMode.AMOUNT,
                             amountPaidText = "",
                             paymentReferenceText = "",
                             maskedPayerDetailsText = "",

@@ -52,7 +52,9 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
                 v.Sku,
                 v.SellPrice,
                 v.WholesalePrice,
-                v.MinimumSellingPrice
+                v.MinimumSellingPrice,
+                Mrp = v.Mrp ?? p.Mrp,
+                ExchangePrice = v.ExchangePrice ?? p.ExchangePrice
             }).ToListAsync(ct);
 
         if (matches.Count == 0)
@@ -114,7 +116,9 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
                 stockStatus,
                 m.Barcode,
                 m.BarcodeType,
-                m.Format));
+                m.Format,
+                m.Mrp,
+                m.ExchangePrice));
         }
 
         return results;

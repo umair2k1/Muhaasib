@@ -28,7 +28,12 @@ public record UpdateProductCommand(
     bool? AllowDecimalQty = null,
     string? SecondaryUnitOfMeasure = null,
     decimal? SecondaryToBaseFactor = null,
-    bool ClearSecondaryUnit = false) : IRequest, IRequiresPermission
+    bool ClearSecondaryUnit = false,
+    bool ClearCategory = false,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null,
+    bool ClearMrp = false,
+    bool ClearExchangePrice = false) : IRequest, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

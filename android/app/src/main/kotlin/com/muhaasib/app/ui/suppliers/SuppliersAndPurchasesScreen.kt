@@ -103,6 +103,7 @@ private data class AttachmentTarget(
     val draftKey: String? = null,
     val invoiceId: String? = null,
     val invoiceDraftKey: String? = null,
+    val boxLabelLineId: String? = null,
 )
 
 @Composable
@@ -174,6 +175,10 @@ fun SuppliersAndPurchasesScreen(
     onRemovePurchaseInvoiceLine: (String) -> Unit = {},
     onUpdatePurchaseInvoiceLine: (String, (PurchaseInvoiceLineDraft) -> PurchaseInvoiceLineDraft) -> Unit = { _, _ -> },
     onSelectProductForInvoiceLine: (String, PickerProductItem) -> Unit = { _, _ -> },
+    onStartNewProductForInvoiceLine: (String, String) -> Unit = { _, _ -> },
+    onPurchaseBarcodeScanned: (String) -> Unit = {},
+    onSearchHsn: (String) -> Unit = {},
+    onApplyBoxLabelOcr: (String, com.muhaasib.app.ocr.BoxLabelExtract) -> Unit = { _, _ -> },
     onSearchPickerProducts: (String) -> Unit = {},
     onSetPurchaseInvoiceDraftAttachment: (String, String, ByteArray, String?) -> Unit = { _, _, _, _ -> },
     onDismissPurchaseInvoiceDialog: () -> Unit = {},
@@ -209,9 +214,34 @@ fun SuppliersAndPurchasesScreen(
     var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
     var pendingAttachmentTarget by remember { mutableStateOf<AttachmentTarget?>(null) }
 
+    val boxLabelOcrFailedMsg = stringResource(R.string.suppliers_box_label_ocr_failed)
     val handlePickedBytes: (AttachmentTarget?, String, String, ByteArray) -> Unit = { target, name, mime, bytes ->
         when {
             target == null -> Unit
+            target.boxLabelLineId != null -> {
+                scope.launch {
+                    val ocrResult = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val bridge = com.muhaasib.app.ocr.InvoiceOcrEngineProvider.create(context)
+                            if (!bridge.isModulePresent) error(boxLabelOcrFailedMsg)
+                            val raw = bridge.extractInvoice(bytes, mime, emptyList()).rawOcrText
+                            com.muhaasib.app.ocr.BoxLabelParser.parse(raw)
+                        }
+                    }
+                    ocrResult.fold(
+                        onSuccess = { extract ->
+                            if (extract.suggestedName == null && extract.suggestedMrp == null && extract.suggestedHsnCode == null) {
+                                onReportAttachmentError(ApiError("box_label_empty", boxLabelOcrFailedMsg))
+                            } else {
+                                onApplyBoxLabelOcr(target.boxLabelLineId, extract)
+                            }
+                        },
+                        onFailure = { err ->
+                            onReportAttachmentError(ApiError("box_label_ocr_failed", err.message ?: boxLabelOcrFailedMsg))
+                        },
+                    )
+                }
+            }
             target.invoiceId != null -> {
                 if (state.selectedPurchaseInvoice?.id == target.invoiceId) {
                     onUploadDetailInvoiceAttachment(target.invoiceId, name, mime, bytes)
@@ -489,6 +519,14 @@ fun SuppliersAndPurchasesScreen(
             onRemoveLine = onRemovePurchaseInvoiceLine,
             onUpdateLine = onUpdatePurchaseInvoiceLine,
             onSelectProductForLine = onSelectProductForInvoiceLine,
+            onStartNewProductForLine = onStartNewProductForInvoiceLine,
+            onPurchaseBarcodeScanned = onPurchaseBarcodeScanned,
+            isLookingUpBarcode = state.isLookingUpBarcode,
+            hsnQuery = state.hsnSearchQuery,
+            hsnResults = state.hsnResults,
+            isSearchingHsn = state.isSearchingHsn,
+            onSearchHsn = onSearchHsn,
+            onScanBoxLabel = { lineId -> startCamera(AttachmentTarget(boxLabelLineId = lineId)) },
             onPickAttachment = { startFilePicker(AttachmentTarget(invoiceDraftKey = draft.idempotencyKey)) },
             onCaptureAttachment = { startCamera(AttachmentTarget(invoiceDraftKey = draft.idempotencyKey)) },
             onRequestApproval = onRequestPurchaseInvoiceApproval,

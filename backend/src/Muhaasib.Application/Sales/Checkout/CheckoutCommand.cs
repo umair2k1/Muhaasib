@@ -39,7 +39,8 @@ public record CheckoutCommand(
     bool ApplySavingsDiscount = false,
     Guid? SavingsStackOverrideApprovalRequestId = null,
     string? PlaceOfSupplyStateCode = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReservedInvoiceNumber = null
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReservedInvoiceNumber = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] decimal? InvoiceDiscountPercent = null
 ) : IRequest<CheckoutResult>, IRequiresPermission, IReadCommittedWriteRequest, IIdempotentRequest
 {
     public string RequiredPermission => "pos:checkout";

@@ -80,7 +80,7 @@ public record BackupProductDto(
     Guid Id,
     Guid TenantId,
     string Name,
-    string Category,
+    string? Category,
     decimal SellPrice,
     decimal PurchasePrice,
     decimal GstRate,
@@ -96,7 +96,9 @@ public record BackupProductDto(
     string UnitOfMeasure = "pcs",
     bool AllowDecimalQty = false,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null
 );
 
 public record BackupBranchInventoryDto(

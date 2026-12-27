@@ -77,7 +77,12 @@ public class ProductsController : ControllerBase
             body.AllowDecimalQty,
             body.SecondaryUnitOfMeasure,
             body.SecondaryToBaseFactor,
-            body.ClearSecondaryUnit), ct);
+            body.ClearSecondaryUnit,
+            body.ClearCategory,
+            body.Mrp,
+            body.ExchangePrice,
+            body.ClearMrp,
+            body.ClearExchangePrice), ct);
         return NoContent();
     }
 
@@ -117,7 +122,9 @@ public class ProductsController : ControllerBase
             body.UnitOfMeasure,
             body.AllowDecimalQty,
             body.SecondaryUnitOfMeasure,
-            body.SecondaryToBaseFactor), ct);
+            body.SecondaryToBaseFactor,
+            body.Mrp,
+            body.ExchangePrice), ct);
         return CreatedAtAction(nameof(ListVariants), new { id }, new CreatedIdResponse(variantId));
     }
 
@@ -148,7 +155,11 @@ public class ProductsController : ControllerBase
             body.SecondaryUnitOfMeasure,
             body.SecondaryToBaseFactor,
             body.ClearUnitOfMeasureOverrides,
-            body.ClearSecondaryUnit), ct);
+            body.ClearSecondaryUnit,
+            body.Mrp,
+            body.ExchangePrice,
+            body.ClearMrp,
+            body.ClearExchangePrice), ct);
         return NoContent();
     }
 
@@ -271,7 +282,12 @@ public record UpdateProductBody(
     bool? AllowDecimalQty = null,
     string? SecondaryUnitOfMeasure = null,
     decimal? SecondaryToBaseFactor = null,
-    bool ClearSecondaryUnit = false);
+    bool ClearSecondaryUnit = false,
+    bool ClearCategory = false,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null,
+    bool ClearMrp = false,
+    bool ClearExchangePrice = false);
 
 public record AddProductVariantBody(
     string Sku,
@@ -285,7 +301,9 @@ public record AddProductVariantBody(
     string? UnitOfMeasure = null,
     bool? AllowDecimalQty = null,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null);
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);
 
 public record UpdateProductVariantBody(
     string? Sku = null,
@@ -304,7 +322,11 @@ public record UpdateProductVariantBody(
     string? SecondaryUnitOfMeasure = null,
     decimal? SecondaryToBaseFactor = null,
     bool ClearUnitOfMeasureOverrides = false,
-    bool ClearSecondaryUnit = false);
+    bool ClearSecondaryUnit = false,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null,
+    bool ClearMrp = false,
+    bool ClearExchangePrice = false);
 
 public record SetBranchPriceBody(Guid BranchId, decimal? SellPriceOverride = null);
 

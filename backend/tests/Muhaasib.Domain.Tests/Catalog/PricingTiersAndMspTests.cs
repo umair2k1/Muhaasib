@@ -103,7 +103,7 @@ public class PricingTiersAndMspTests
             createdBy: _userId, createdAt: _now);
 
         var line = SaleItem.Create(
-            _tenantId, sale.Id, product.Id, product.Name, product.Category,
+            _tenantId, sale.Id, product.Id, product.Name, product.Category ?? "Uncategorized",
             qty: 1, pricePerUnit: variant.SellPrice, purchasePriceSnapshot: variant.PurchasePrice,
             hsnSnapshot: product.HsnCode, isGift: false,
             taxable: 3389.83m, cgst: 305.08m, sgst: 305.09m, imei: null,

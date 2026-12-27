@@ -23,7 +23,7 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
                 .When(l => l.OverridePricePerUnit.HasValue);
             line.RuleFor(l => l.PriceTier)
                 .Must(t => string.IsNullOrWhiteSpace(t) || PriceTier.All.Any(p => p.Equals(t.Trim(), StringComparison.OrdinalIgnoreCase)))
-                .WithMessage("PriceTier must be Retail or Wholesale.");
+                .WithMessage("PriceTier must be Retail, Wholesale, or Exchange.");
             line.RuleFor(l => l.DiscountAmount)
                 .GreaterThanOrEqualTo(0)
                 .When(l => l.DiscountAmount.HasValue);
@@ -37,6 +37,18 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
                 .WithMessage("Specify either DiscountAmount or DiscountPercent per line, not both.");
         });
         RuleFor(x => x.InvoiceDiscount).GreaterThanOrEqualTo(0);
+        RuleFor(x => x.InvoiceDiscountPercent)
+            .InclusiveBetween(0m, 100m)
+            .WithErrorCode("invalid_invoice_discount")
+            .WithMessage("InvoiceDiscountPercent must be between 0 and 100.")
+            .Must(p => !p.HasValue || decimal.Round(p.Value, 2) == p.Value)
+            .WithErrorCode("invalid_invoice_discount")
+            .WithMessage("InvoiceDiscountPercent cannot have more than 2 decimal places.")
+            .When(x => x.InvoiceDiscountPercent.HasValue);
+        RuleFor(x => x)
+            .Must(x => !(x.InvoiceDiscount > 0m && x.InvoiceDiscountPercent is > 0m))
+            .WithErrorCode("invalid_invoice_discount")
+            .WithMessage("Specify either InvoiceDiscount or InvoiceDiscountPercent, not both.");
         RuleFor(x => x.InvoiceType).Must(t => string.IsNullOrWhiteSpace(t) || InvoiceType.All.Contains(InvoiceType.Normalize(t)))
             .WithMessage("Invoice type must be TaxInvoice, BillOfSupply, CashMemo, Estimate, or Quotation.");
         RuleFor(x => x.PlaceOfSupplyStateCode)

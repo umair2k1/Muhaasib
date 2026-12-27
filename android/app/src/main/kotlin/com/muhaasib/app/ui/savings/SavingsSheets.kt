@@ -68,6 +68,7 @@ import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
 import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
@@ -104,6 +105,7 @@ internal fun CustomerSavingsDetailSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -422,7 +424,7 @@ internal fun EnrollCustomerSheet(
 ) {
     val editable = !isSubmitting && !draft.isLockedForRetry
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_enroll_dialog_title), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
@@ -459,7 +461,7 @@ internal fun CloseSavingsAccountSheet(
 ) {
     val editable = !isSubmitting && !draft.isLockedForRetry
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_close_dialog_title, draft.customerName), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
@@ -497,7 +499,7 @@ internal fun SavingsDepositSheet(
     onSubmit: () -> Unit,
 ) {
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_deposit_dialog_title, draft.customerName), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.savings_deposit_liability_note), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
@@ -532,7 +534,7 @@ internal fun SavingsBonusSheet(
     onSubmit: () -> Unit,
 ) {
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_bonus_dialog_title, draft.customerName), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
@@ -568,7 +570,7 @@ internal fun SavingsWithdrawalSheet(
     val isLocked = isSubmitting || draft.isLockedForRetry || draft.lockedForApprovalRetry
     val showRetryBanner = draft.isLockedForRetry || draft.lockedForApprovalRetry
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_withdrawal_dialog_title, draft.customerName), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.savings_available_balance_note, Formatters.currency(draft.availableBalance)), style = MaterialTheme.typography.bodySmall.withTabularNumerals(), fontWeight = FontWeight.Medium)
@@ -619,7 +621,7 @@ internal fun SavingsTransferSheet(
     val showRetryBanner = draft.isLockedForRetry || draft.lockedForApprovalRetry
     val eligibleDestinations = remember(customers, draft.fromCustomerId) { customers.filter { it.id != draft.fromCustomerId } }
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_transfer_dialog_title, draft.fromCustomerName), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.savings_available_balance_note, Formatters.currency(draft.availableBalance)), style = MaterialTheme.typography.bodySmall.withTabularNumerals(), fontWeight = FontWeight.Medium)
@@ -665,7 +667,7 @@ internal fun SavingsUdhaarSettlementSheet(
     val isLocked = isSubmitting || draft.isLockedForRetry || draft.lockedForApprovalRetry
     val showRetryBanner = draft.isLockedForRetry || draft.lockedForApprovalRetry
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_settle_udhaar_dialog_title, draft.customerName), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.savings_settle_balances_summary, Formatters.currency(draft.availableSavings), Formatters.currency(draft.outstandingUdhaar)), style = MaterialTheme.typography.bodySmall.withTabularNumerals(), fontWeight = FontWeight.Medium)
@@ -717,7 +719,7 @@ internal fun SavingsGiftSheet(
     val editable = !isSubmitting && !draft.isLockedForRetry
     var productSearch by remember(productsSearchQuery) { mutableStateOf(productsSearchQuery) }
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
         Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.savings_record_gift_button), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
@@ -776,8 +778,8 @@ internal fun SavingsPolicyEditSheet(
 ) {
     val editable = !isSubmitting && !draft.isLockedForRetry
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.savings_edit_policy_button), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
             if (draft.lastError != null) ApiErrorBanner(error = draft.lastError, onDismiss = {})
@@ -809,8 +811,8 @@ internal fun SavingsSpecialPriceSheet(
 ) {
     val editable = !isSubmitting && !draft.isLockedForRetry
     val sheetState = rememberGuardedModalSheetState(isBusy = isSubmitting)
-    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
-        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    ModalBottomSheet(onDismissRequest = { if (!isSubmitting) onDismiss() }, sheetState = sheetState, shape = MuhaasibShapeTokens.BottomSheet, containerColor = MaterialTheme.colorScheme.surfaceContainerLow, contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() }) {
+        Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(draft.productName, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (draft.isLockedForRetry) RetryLockedBanner(onDiscardRetry)
             if (draft.lastError != null) ApiErrorBanner(error = draft.lastError, onDismiss = {})

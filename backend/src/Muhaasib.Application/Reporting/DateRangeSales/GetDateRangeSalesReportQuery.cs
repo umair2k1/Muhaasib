@@ -332,7 +332,7 @@ public class GetDateRangeSalesReportHandler : IRequestHandler<GetDateRangeSalesR
         else
         {
             var catalogCategories = await _db.Set<Product>().AsNoTracking()
-                .Select(p => p.Category)
+                .Select(p => p.Category ?? "Uncategorized")
                 .Distinct()
                 .ToListAsync(ct);
 

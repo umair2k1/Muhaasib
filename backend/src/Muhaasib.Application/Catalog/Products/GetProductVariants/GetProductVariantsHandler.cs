@@ -48,7 +48,9 @@ public class GetProductVariantsHandler : IRequestHandler<GetProductVariantsQuery
                 v.UnitOfMeasure,
                 v.AllowDecimalQty,
                 v.SecondaryUnitOfMeasure,
-                v.SecondaryToBaseFactor))
+                v.SecondaryToBaseFactor,
+                v.Mrp,
+                v.ExchangePrice))
             .ToListAsync(ct);
     }
 }

@@ -249,6 +249,7 @@ class OutboxRepository @Inject constructor(
         estimatedGrandTotal: BigDecimal,
         saveWithOwnerReview: Boolean = false,
         dueDate: String? = null,
+        invoiceDiscountPercent: BigDecimal? = null,
     ): OfflineEnqueueOutcome = withContext(ioDispatcher) {
         val session = apiProvider.sessionVault.getSession()
             ?: return@withContext OfflineEnqueueOutcome.Error(
@@ -346,6 +347,7 @@ class OutboxRepository @Inject constructor(
                 customerId = resolvedCustomerResolution.effectiveCustomerId,
                 walkInCustomerName = walkInCustomerName?.takeIf { it.isNotBlank() },
                 invoiceDiscount = invoiceDiscount,
+                invoiceDiscountPercent = invoiceDiscountPercent,
                 invoiceType = "TaxInvoice",
                 payments = payments,
                 description = description?.takeIf { it.isNotBlank() },

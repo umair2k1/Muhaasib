@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Print
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -90,6 +91,7 @@ import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.localizedLocationTypeLabel
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.ThemeMode
 import com.muhaasib.app.ui.update.localizedUpdateErrorMessage
@@ -166,6 +168,7 @@ fun SettingsAndDevicesScreen(
     dynamicColor: Boolean = false,
     onSelectThemeMode: (ThemeMode) -> Unit = {},
     onToggleDynamicColor: (Boolean) -> Unit = {},
+    onToggleSmartConsumerLookup: (Boolean) -> Unit = {},
     appVersionLabel: String = "",
     updateUiState: AppUpdateUiState = AppUpdateUiState(),
     onCheckForUpdates: () -> Unit = {},
@@ -529,6 +532,46 @@ fun SettingsAndDevicesScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            item(key = "settings-barcode-lookup") {
+                SettingsCardContainer(
+                    icon = Icons.Default.QrCodeScanner,
+                    title = stringResource(R.string.settings_barcode_section),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = state.barcodeSettings.enableSmartConsumerLookup,
+                                enabled = !state.isSavingBarcodeSettings && !state.isLoadingShopProfile,
+                                onValueChange = onToggleSmartConsumerLookup,
+                                role = Role.Switch,
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_smart_consumer_title),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_smart_consumer_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = state.barcodeSettings.enableSmartConsumerLookup,
+                            enabled = !state.isSavingBarcodeSettings && !state.isLoadingShopProfile,
+                            onCheckedChange = null,
+                        )
                     }
                 }
             }
@@ -924,7 +967,8 @@ fun SettingsAndDevicesScreen(
             sheetState = sheetState,
             shape = MuhaasibShapeTokens.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
+    ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -972,7 +1016,8 @@ fun SettingsAndDevicesScreen(
             sheetState = sheetState,
             shape = MuhaasibShapeTokens.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
+    ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1131,6 +1176,7 @@ private fun ShopProfileEditorSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -1284,6 +1330,7 @@ private fun BranchEditorSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier

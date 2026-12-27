@@ -329,7 +329,7 @@ public class ProductsControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task CreateProduct_BlankCategory_Returns400()
+    public async Task CreateProduct_BlankCategory_Returns201WithNullCategory()
     {
         var token = IssueToken(_managerUserId, allBranches: true, Array.Empty<Guid>(), new[] { "inventory:manage" });
 
@@ -339,7 +339,11 @@ public class ProductsControllerTests : IAsyncLifetime
         createReq.Headers.Add(BranchContextMiddleware.HeaderName, _branchId.ToString());
         createReq.Content = JsonContent.Create(createCmd);
         var createRes = await _client.SendAsync(createReq);
-        createRes.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        createRes.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var created = await createRes.Content.ReadFromJsonAsync<ProductDto>();
+        created.Should().NotBeNull();
+        created!.Category.Should().BeNull();
     }
 
     [Fact]

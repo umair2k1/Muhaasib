@@ -67,6 +67,7 @@ import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.rememberActiveLocale
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 
@@ -442,7 +443,8 @@ fun DiagnosticsScreen(
             sheetState = sheetState,
             shape = MuhaasibShapeTokens.BottomSheet,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ) {
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
+    ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -569,6 +571,7 @@ private fun SendClientReportSheet(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier

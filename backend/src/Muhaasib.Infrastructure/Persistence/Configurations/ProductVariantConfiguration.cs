@@ -10,6 +10,8 @@ public class ProductVariantConfiguration : IEntityTypeConfiguration<ProductVaria
     {
         builder.ToTable("product_variants", t =>
         {
+            t.HasCheckConstraint("ck_product_variants_mrp_non_negative", "mrp IS NULL OR mrp >= 0");
+            t.HasCheckConstraint("ck_product_variants_exchange_price_non_negative", "exchange_price IS NULL OR exchange_price >= 0");
             t.HasCheckConstraint(
                 "ck_product_variants_unit_of_measure",
                 "unit_of_measure IS NULL OR unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag')");
@@ -26,6 +28,8 @@ public class ProductVariantConfiguration : IEntityTypeConfiguration<ProductVaria
         builder.Property(v => v.Sku).HasColumnName("sku").HasMaxLength(64).IsRequired();
         builder.Property(v => v.Name).HasColumnName("name").HasMaxLength(150).IsRequired();
         builder.Property(v => v.SellPrice).HasColumnName("sell_price").HasPrecision(18, 2).IsRequired();
+        builder.Property(v => v.Mrp).HasColumnName("mrp").HasPrecision(18, 2);
+        builder.Property(v => v.ExchangePrice).HasColumnName("exchange_price").HasPrecision(18, 2);
         builder.Property(v => v.WholesalePrice).HasColumnName("wholesale_price").HasPrecision(18, 2);
         builder.Property(v => v.MinimumSellingPrice).HasColumnName("minimum_selling_price").HasPrecision(18, 2);
         builder.Property(v => v.SavingsSpecialPrice).HasColumnName("savings_special_price").HasPrecision(18, 2);

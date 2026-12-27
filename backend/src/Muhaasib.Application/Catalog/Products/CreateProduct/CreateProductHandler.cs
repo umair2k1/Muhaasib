@@ -55,7 +55,9 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
             request.UnitOfMeasure,
             request.AllowDecimalQty,
             request.SecondaryUnitOfMeasure,
-            request.SecondaryToBaseFactor);
+            request.SecondaryToBaseFactor,
+            request.Mrp,
+            request.ExchangePrice);
 
         if (request.Description != null)
         {
@@ -99,7 +101,9 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
                     isDefault: v.IsDefault || (!hasDefault && i == 0),
                     createdAt: now,
                     wholesalePrice: v.WholesalePrice,
-                    minimumSellingPrice: v.MinimumSellingPrice);
+                    minimumSellingPrice: v.MinimumSellingPrice,
+                    mrp: v.Mrp ?? request.Mrp,
+                    exchangePrice: v.ExchangePrice ?? request.ExchangePrice);
 
                 if (v.UnitOfMeasure is not null || v.AllowDecimalQty.HasValue
                     || v.SecondaryUnitOfMeasure is not null || v.SecondaryToBaseFactor.HasValue)
@@ -129,7 +133,9 @@ public class CreateProductHandler : IRequestHandler<CreateProductCommand, Guid>
                 isDefault: true,
                 createdAt: now,
                 wholesalePrice: product.WholesalePrice,
-                minimumSellingPrice: product.MinimumSellingPrice));
+                minimumSellingPrice: product.MinimumSellingPrice,
+                mrp: product.Mrp,
+                exchangePrice: product.ExchangePrice));
         }
 
         await _db.Set<ProductVariant>().AddRangeAsync(variantsToCreate, ct);

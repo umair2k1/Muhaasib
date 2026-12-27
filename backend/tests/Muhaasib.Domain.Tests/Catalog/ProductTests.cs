@@ -27,18 +27,18 @@ public class ProductTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    public void Create_EmptyOrWhitespaceCategory_ThrowsDomainValidationException(string category)
+    public void Create_EmptyOrWhitespaceCategory_NormalizesToNull(string category)
     {
-        var ex = Assert.Throws<DomainValidationException>(() => Product.Create(
+        var product = Product.Create(
             tenantId: TenantId,
             name: "Unknown Item",
             category: category,
             sellPrice: 1500m,
             purchasePrice: 800m,
             gstRate: 18m,
-            hsnCode: null));
+            hsnCode: null);
 
-        Assert.Equal("invalid_product_category", ex.Code);
+        Assert.Null(product.Category);
     }
 
     [Fact]

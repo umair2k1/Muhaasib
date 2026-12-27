@@ -56,10 +56,45 @@ public class CreatePurchaseInvoiceValidator : AbstractValidator<CreatePurchaseIn
 
         RuleForEach(x => x.Lines).ChildRules(line =>
         {
+            line.RuleFor(l => l)
+                .Must(l => (l.ProductId.HasValue && l.ProductId.Value != Guid.Empty) ^ (l.NewProduct is not null))
+                .WithErrorCode("invalid_inline_product")
+                .WithMessage("Each line must specify either an existing ProductId or a NewProduct object, not both.");
+
             line.RuleFor(l => l.ProductId)
-                .NotEmpty()
+                .Must(id => !id.HasValue || id.Value != Guid.Empty)
                 .WithErrorCode("invalid_product_id")
-                .WithMessage("Product ID is required.");
+                .WithMessage("Product ID cannot be empty.");
+
+            line.When(l => l.NewProduct is not null, () =>
+            {
+                line.RuleFor(l => l.NewProduct!.Name)
+                    .NotEmpty()
+                    .WithErrorCode("invalid_inline_product")
+                    .WithMessage("New product name is required.");
+                line.RuleFor(l => l.NewProduct!.Category)
+                    .Must(c => c!.Trim().Length <= 100)
+                    .WithErrorCode("invalid_product_category")
+                    .When(l => !string.IsNullOrWhiteSpace(l.NewProduct!.Category));
+                line.RuleFor(l => l.NewProduct!.SellPrice)
+                    .GreaterThanOrEqualTo(0m)
+                    .WithErrorCode("invalid_sell_price");
+                line.RuleFor(l => l.NewProduct!.Mrp)
+                    .GreaterThanOrEqualTo(0m)
+                    .WithErrorCode("invalid_mrp")
+                    .When(l => l.NewProduct!.Mrp.HasValue);
+                line.RuleFor(l => l.NewProduct!.ExchangePrice)
+                    .GreaterThanOrEqualTo(0m)
+                    .WithErrorCode("invalid_exchange_price")
+                    .When(l => l.NewProduct!.ExchangePrice.HasValue);
+                line.RuleFor(l => l.NewProduct!.GstRate)
+                    .InclusiveBetween(0m, 100m)
+                    .WithErrorCode("invalid_gst_rate");
+                line.RuleFor(l => l.NewProduct!.Barcode)
+                    .MaximumLength(64)
+                    .WithErrorCode("invalid_barcode_value")
+                    .When(l => !string.IsNullOrWhiteSpace(l.NewProduct!.Barcode));
+            });
 
             line.RuleFor(l => l.ProductVariantId)
                 .Must(id => !id.HasValue || id.Value != Guid.Empty)
@@ -178,14 +213,14 @@ public class CreatePurchaseInvoiceValidator : AbstractValidator<CreatePurchaseIn
             {
                 if (x.Lines is null || x.Lines.Count == 0)
                     return true;
-                // When any line specifies a non-base Unit, defer comparison until after UoM conversion in handler.
-                if (x.Lines.Any(l => !string.IsNullOrWhiteSpace(l.Unit)))
+                // When any line specifies a non-base Unit or lacks a resolved ProductId, defer comparison until handler validation/UoM conversion.
+                if (x.Lines.Any(l => !string.IsNullOrWhiteSpace(l.Unit) || l.NewProduct is not null || !l.ProductId.HasValue))
                     return true;
                 try
                 {
                     var specs = x.Lines
                         .Select(l => new PurchaseInvoiceLineSpec(
-                            l.ProductId, l.ProductVariantId, l.Qty, l.PurchaseRate,
+                            l.ProductId!.Value, l.ProductVariantId, l.Qty, l.PurchaseRate,
                             l.LineDiscount, l.HsnCode, l.GstRate, l.IsTaxCreditable))
                         .ToList();
                     var allocation = PurchaseInvoiceAllocator.Allocate(

@@ -15,7 +15,7 @@ public record InventoryLineDto(
     Guid ProductId,
     Guid BranchId,
     string ProductName,
-    string Category,
+    string? Category,
     decimal StockQty,
     decimal CostPrice,
     decimal EffectiveSellPrice,
@@ -29,4 +29,6 @@ public record InventoryLineDto(
     string UnitOfMeasure = "pcs",
     bool AllowDecimalQty = false,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null);
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);

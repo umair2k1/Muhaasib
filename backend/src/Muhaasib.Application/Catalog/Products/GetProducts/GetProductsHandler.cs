@@ -88,7 +88,9 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
                         v.UnitOfMeasure,
                         v.AllowDecimalQty,
                         v.SecondaryUnitOfMeasure,
-                        v.SecondaryToBaseFactor))
+                        v.SecondaryToBaseFactor,
+                        v.Mrp,
+                        v.ExchangePrice))
                     .ToList(),
                 p.WholesalePrice,
                 p.MinimumSellingPrice,
@@ -99,7 +101,9 @@ public class GetProductsHandler : IRequestHandler<GetProductsQuery, PagedResult<
                 p.UnitOfMeasure,
                 p.AllowDecimalQty,
                 p.SecondaryUnitOfMeasure,
-                p.SecondaryToBaseFactor))
+                p.SecondaryToBaseFactor,
+                p.Mrp,
+                p.ExchangePrice))
             .ToListAsync(ct);
 
         return new PagedResult<ProductDto>(items, totalCount, page, pageSize);

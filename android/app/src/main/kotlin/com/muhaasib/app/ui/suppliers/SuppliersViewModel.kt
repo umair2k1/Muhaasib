@@ -6,8 +6,10 @@ import com.muhaasib.app.api.generated.models.ApprovalRequestDto
 import com.muhaasib.app.api.generated.models.CreatePurchaseInvoiceCommand
 import com.muhaasib.app.api.generated.models.DocumentAttachmentDto
 import com.muhaasib.app.api.generated.models.FinancialAccountDto
+import com.muhaasib.app.api.generated.models.HsnReferenceItem
 import com.muhaasib.app.api.generated.models.ProductBarcodeDto
 import com.muhaasib.app.api.generated.models.PurchaseInvoiceLineInput
+import com.muhaasib.app.api.generated.models.PurchaseInvoiceLineInputNewProduct
 import com.muhaasib.app.api.generated.models.ReturnLineInput
 import com.muhaasib.app.api.generated.models.StockInCommand
 import com.muhaasib.app.core.network.ApiError
@@ -17,7 +19,9 @@ import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.security.SessionVault
 import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.data.repository.ApprovalDecisions
+import com.muhaasib.app.data.repository.BarcodeRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
+import com.muhaasib.app.ocr.BoxLabelExtract
 import com.muhaasib.app.data.repository.ExpenseAttachmentValidator
 import com.muhaasib.app.data.repository.LandedCostMath
 import com.muhaasib.app.data.repository.LandedCostPreview
@@ -260,7 +264,22 @@ data class PurchaseInvoiceLineDraft(
     val gstRateText: String = "0",
     val isTaxCreditable: Boolean = true,
     val imeisText: String = "",
+    val isNewProduct: Boolean = false,
+    val newProductName: String = "",
+    val newProductCategory: String = "",
+    val sellPriceText: String = "",
+    val mrpText: String = "",
+    val exchangePriceText: String = "",
+    val barcode: String = "",
+    val lookupSource: String? = null,
+    val lookupVerified: Boolean? = null,
+    val lookupManufacturer: String? = null,
+    val hsnSuggested: Boolean = false,
+    val lookupNote: String? = null,
 ) {
+    val isBlankPlaceholder: Boolean
+        get() = !isNewProduct && productId.isBlank() && barcode.isBlank() && newProductName.isBlank() && purchaseRateText.isBlank()
+
     fun toMathInputOrNull(): PurchaseInvoiceLineMathInput? {
         val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(qtyText) ?: return null
         val rate = parseBoundedNonNegativeMoney(purchaseRateText) ?: return null
@@ -394,6 +413,10 @@ data class SuppliersUiState(
     val pickerBarcodes: List<ProductBarcodeDto> = emptyList(),
     val pickerResults: List<PickerProductItem> = emptyList(),
     val isSearchingProducts: Boolean = false,
+    val isLookingUpBarcode: Boolean = false,
+    val hsnSearchQuery: String = "",
+    val hsnResults: List<HsnReferenceItem> = emptyList(),
+    val isSearchingHsn: Boolean = false,
     val loadedPurchasesQueryKey: String? = null,
     val purchases: List<PurchaseItemDto> = emptyList(),
     val purchasesTotalCount: Int = 0,
@@ -491,6 +514,7 @@ class SuppliersViewModel @Inject constructor(
     private val sessionVault: SessionVault,
     private val networkMonitor: NetworkMonitor,
     private val clock: ClockProvider,
+    private val barcodeRepository: BarcodeRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SuppliersUiState())
@@ -508,6 +532,7 @@ class SuppliersViewModel @Inject constructor(
     private var purchaseInvoicesRequestSeq = 0L
     private var purchaseInvoiceAttachmentsRequestSeq = 0L
     private var pickerSearchSeq = 0L
+    private var hsnSearchSeq = 0L
     private var purchaseAttachmentsRequestSeq = 0L
     private var returnsRequestSeq = 0L
     private var referenceRequestSeq = 0L
@@ -1346,7 +1371,271 @@ class SuppliersViewModel @Inject constructor(
                 hsnCode = item.hsnCode.orEmpty(),
                 gstRateText = item.gstRate.stripTrailingZeros().toPlainString(),
                 unit = item.unit.ifBlank { "pcs" },
+                isNewProduct = false,
+                newProductName = "",
+                newProductCategory = "",
+                sellPriceText = "",
+                mrpText = "",
+                exchangePriceText = "",
+                barcode = item.barcode.orEmpty(),
+                lookupSource = null,
+                lookupVerified = null,
+                lookupManufacturer = null,
+                hsnSuggested = false,
+                lookupNote = null,
             )
+        }
+    }
+
+    fun startNewProductForInvoiceLine(localId: String, initialName: String = "") {
+        updatePurchaseInvoiceLine(localId) { line ->
+            line.copy(
+                productId = "",
+                productName = "",
+                productVariantId = null,
+                variantName = null,
+                isNewProduct = true,
+                newProductName = initialName.trim().ifEmpty { line.newProductName },
+                lookupSource = null,
+                lookupVerified = null,
+                lookupManufacturer = null,
+                hsnSuggested = false,
+                lookupNote = null,
+            )
+        }
+    }
+
+    fun applyBoxLabelOcrResult(localId: String, extract: BoxLabelExtract) {
+        updatePurchaseInvoiceLine(localId) { line ->
+            line.copy(
+                isNewProduct = true,
+                newProductName = extract.suggestedName?.takeIf { it.isNotBlank() } ?: line.newProductName,
+                mrpText = extract.suggestedMrp?.stripTrailingZeros()?.toPlainString() ?: line.mrpText,
+                hsnCode = extract.suggestedHsnCode?.takeIf { it.isNotBlank() } ?: line.hsnCode,
+                gstRateText = extract.suggestedGstRate?.stripTrailingZeros()?.toPlainString() ?: line.gstRateText,
+                hsnSuggested = extract.suggestedHsnCode != null || line.hsnSuggested,
+                lookupNote = null,
+            )
+        }
+    }
+
+    fun searchHsnCodes(query: String) {
+        val trimmed = query.trim()
+        val seq = ++hsnSearchSeq
+        val gen = sessionVault.currentGeneration()
+        _uiState.update { it.copy(hsnSearchQuery = query, isSearchingHsn = true) }
+        viewModelScope.launch {
+            val res = barcodeRepository.searchHsn(trimmed, limit = 25)
+            if (gen != sessionVault.currentGeneration() || seq != hsnSearchSeq) return@launch
+            when (res) {
+                is AppResult.Success -> _uiState.update { it.copy(hsnResults = res.value, isSearchingHsn = false) }
+                is AppResult.Failure -> _uiState.update { it.copy(isSearchingHsn = false) }
+            }
+        }
+    }
+
+    fun onPurchaseBarcodeScanned(rawCode: String) {
+        val code = rawCode.trim()
+        if (code.isEmpty()) return
+        val draft = _uiState.value.purchaseInvoiceFormDraft ?: return
+        if (draft.isSubmitting || draft.isRequestingApproval || draft.hasUnresolvedAttempt) return
+        val branchId = draft.branchId ?: sessionVault.getSession()?.activeBranchId
+        val gen = sessionVault.currentGeneration()
+
+        _uiState.update { it.copy(isLookingUpBarcode = true) }
+        viewModelScope.launch {
+            val lookupRes = if (_uiState.value.isOnline) {
+                barcodeRepository.lookupExternalBarcode(code)
+            } else {
+                AppResult.Failure(ApiError("offline", "Offline"))
+            }
+            if (gen != sessionVault.currentGeneration()) return@launch
+
+            when (lookupRes) {
+                is AppResult.Success -> {
+                    val dto = lookupRes.value
+                    _uiState.update { it.copy(isLookingUpBarcode = false) }
+                    if (dto.source.equals("LOCAL", ignoreCase = true) && !dto.matchedProductId.isNullOrBlank()) {
+                        upsertScannedLocalLine(
+                            productId = dto.matchedProductId,
+                            variantId = dto.matchedProductVariantId,
+                            productName = dto.productName.orEmpty(),
+                            variantName = dto.variantName,
+                            purchasePrice = dto.purchasePrice ?: BigDecimal.ZERO,
+                            hsnCode = dto.hsnCode.orEmpty(),
+                            gstRate = dto.gstRate ?: BigDecimal.ZERO,
+                            unit = dto.unitOfMeasure?.ifBlank { "pcs" } ?: "pcs",
+                            barcode = dto.barcode ?: code,
+                        )
+                    } else if (dto.found == true && !dto.productName.isNullOrBlank()) {
+                        // Never copy external MRP into purchaseRateText.
+                        upsertScannedNewProductLine(
+                            barcode = dto.barcode ?: code,
+                            productName = dto.productName,
+                            category = dto.category.orEmpty(),
+                            hsnCode = dto.hsnCode.orEmpty(),
+                            gstRate = dto.gstRate,
+                            mrp = dto.mrp,
+                            source = dto.source,
+                            isVerified = dto.isVerified,
+                            manufacturer = dto.manufacturer,
+                            hsnSuggested = dto.hsnSuggested == true,
+                            note = null,
+                        )
+                    } else {
+                        upsertScannedNewProductLine(
+                            barcode = dto.barcode ?: code,
+                            productName = "",
+                            category = "",
+                            hsnCode = "",
+                            gstRate = null,
+                            mrp = null,
+                            source = null,
+                            isVerified = null,
+                            manufacturer = null,
+                            hsnSuggested = false,
+                            note = dto.message?.takeIf { it.isNotBlank() } ?: "not_found",
+                        )
+                    }
+                }
+                is AppResult.Failure -> {
+                    // Fall back to local Room barcode cache when offline or lookup endpoint fails.
+                    val localRes = barcodeRepository.resolveBarcode(code, branchId, isOnline = false)
+                    if (gen != sessionVault.currentGeneration()) return@launch
+                    _uiState.update { it.copy(isLookingUpBarcode = false) }
+                    val hit = (localRes as? AppResult.Success)?.value?.firstOrNull()
+                    if (hit != null && !hit.productId.isNullOrBlank()) {
+                        val cachedProd = _uiState.value.products.firstOrNull { it.id == hit.productId }
+                        upsertScannedLocalLine(
+                            productId = hit.productId,
+                            variantId = hit.productVariantId,
+                            productName = hit.productName.orEmpty(),
+                            variantName = hit.variantName,
+                            purchasePrice = cachedProd?.purchasePrice ?: BigDecimal.ZERO,
+                            hsnCode = hit.hsnCode.orEmpty(),
+                            gstRate = hit.gstRate ?: BigDecimal.ZERO,
+                            unit = cachedProd?.unitOfMeasure ?: "pcs",
+                            barcode = hit.matchedBarcode ?: code,
+                        )
+                    } else {
+                        upsertScannedNewProductLine(
+                            barcode = code,
+                            productName = "",
+                            category = "",
+                            hsnCode = "",
+                            gstRate = null,
+                            mrp = null,
+                            source = null,
+                            isVerified = null,
+                            manufacturer = null,
+                            hsnSuggested = false,
+                            note = "not_found",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun upsertScannedLocalLine(
+        productId: String,
+        variantId: String?,
+        productName: String,
+        variantName: String?,
+        purchasePrice: BigDecimal,
+        hsnCode: String,
+        gstRate: BigDecimal,
+        unit: String,
+        barcode: String,
+    ) {
+        updatePurchaseInvoiceDraft { draft ->
+            val existingIdx = draft.lines.indexOfFirst {
+                !it.isNewProduct && it.productId == productId && (it.productVariantId.orEmpty() == variantId.orEmpty())
+            }
+            if (existingIdx >= 0) {
+                val updatedLines = draft.lines.mapIndexed { idx, line ->
+                    if (idx == existingIdx) {
+                        val curQty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(line.qtyText) ?: BigDecimal.ZERO
+                        line.copy(qtyText = curQty.add(BigDecimal.ONE).stripTrailingZeros().toPlainString())
+                    } else {
+                        line
+                    }
+                }
+                return@updatePurchaseInvoiceDraft draft.copy(lines = updatedLines)
+            }
+            val newLine = PurchaseInvoiceLineDraft(
+                productId = productId,
+                productName = productName,
+                productVariantId = variantId,
+                variantName = variantName,
+                qtyText = "1",
+                unit = unit,
+                purchaseRateText = purchasePrice.stripTrailingZeros().toPlainString(),
+                hsnCode = hsnCode,
+                gstRateText = gstRate.stripTrailingZeros().toPlainString(),
+                barcode = barcode,
+            )
+            val nextLines = if (draft.lines.size == 1 && draft.lines.first().isBlankPlaceholder) {
+                listOf(newLine)
+            } else {
+                draft.lines + newLine
+            }
+            draft.copy(lines = nextLines)
+        }
+    }
+
+    private fun upsertScannedNewProductLine(
+        barcode: String,
+        productName: String,
+        category: String,
+        hsnCode: String,
+        gstRate: BigDecimal?,
+        mrp: BigDecimal?,
+        source: String?,
+        isVerified: Boolean?,
+        manufacturer: String?,
+        hsnSuggested: Boolean,
+        note: String?,
+    ) {
+        val normalized = barcode.trim().uppercase()
+        updatePurchaseInvoiceDraft { draft ->
+            val existingIdx = draft.lines.indexOfFirst {
+                it.isNewProduct && it.barcode.trim().uppercase() == normalized
+            }
+            if (existingIdx >= 0) {
+                val updatedLines = draft.lines.mapIndexed { idx, line ->
+                    if (idx == existingIdx) {
+                        val curQty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(line.qtyText) ?: BigDecimal.ZERO
+                        line.copy(qtyText = curQty.add(BigDecimal.ONE).stripTrailingZeros().toPlainString())
+                    } else {
+                        line
+                    }
+                }
+                return@updatePurchaseInvoiceDraft draft.copy(lines = updatedLines)
+            }
+            val newLine = PurchaseInvoiceLineDraft(
+                isNewProduct = true,
+                newProductName = productName,
+                newProductCategory = category,
+                qtyText = "1",
+                unit = "pcs",
+                purchaseRateText = "",
+                mrpText = mrp?.stripTrailingZeros()?.toPlainString().orEmpty(),
+                hsnCode = hsnCode,
+                gstRateText = gstRate?.stripTrailingZeros()?.toPlainString() ?: "0",
+                barcode = barcode.trim(),
+                lookupSource = source,
+                lookupVerified = isVerified,
+                lookupManufacturer = manufacturer,
+                hsnSuggested = hsnSuggested,
+                lookupNote = note,
+            )
+            val nextLines = if (draft.lines.size == 1 && draft.lines.first().isBlankPlaceholder) {
+                listOf(newLine)
+            } else {
+                draft.lines + newLine
+            }
+            draft.copy(lines = nextLines)
         }
     }
 
@@ -1459,18 +1748,61 @@ class SuppliersViewModel @Inject constructor(
 
         val lineInputs = draft.lines.map { line ->
             val imeis = parseImeiList(line.imeisText)
-            PurchaseInvoiceLineInput(
-                productId = line.productId.trim(),
-                qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(line.qtyText)!!,
-                purchaseRate = parseBoundedNonNegativeMoney(line.purchaseRateText)!!,
-                productVariantId = line.productVariantId?.trim()?.takeIf { it.isNotEmpty() },
-                lineDiscount = parseBoundedNonNegativeMoney(line.lineDiscountText.ifBlank { "0" })!!,
-                hsnCode = line.hsnCode.trim().takeIf { it.isNotEmpty() },
-                gstRate = parseBoundedNonNegativeMoney(line.gstRateText.ifBlank { "0" })!!,
-                isTaxCreditable = line.isTaxCreditable,
-                imeis = imeis.takeIf { it.isNotEmpty() },
-                unit = line.unit.trim().takeIf { it.isNotEmpty() },
-            )
+            val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(line.qtyText)!!
+            val rate = parseBoundedNonNegativeMoney(line.purchaseRateText)!!
+            val lineDisc = parseBoundedNonNegativeMoney(line.lineDiscountText.ifBlank { "0" })!!
+            val gst = parseBoundedNonNegativeMoney(line.gstRateText.ifBlank { "0" })!!
+            val hsn = line.hsnCode.trim().takeIf { it.isNotEmpty() }
+            val unit = line.unit.trim().takeIf { it.isNotEmpty() }
+            if (line.isNewProduct) {
+                val sellPrice = line.sellPriceText.trim().takeIf { it.isNotEmpty() }?.let {
+                    parseBoundedNonNegativeMoney(it)!!
+                } ?: BigDecimal.ZERO
+                val mrp = line.mrpText.trim().takeIf { it.isNotEmpty() }?.let {
+                    parseBoundedNonNegativeMoney(it)!!
+                }
+                val exchangePrice = line.exchangePriceText.trim().takeIf { it.isNotEmpty() }?.let {
+                    parseBoundedNonNegativeMoney(it)!!
+                }
+                PurchaseInvoiceLineInput(
+                    productId = null,
+                    qty = qty,
+                    purchaseRate = rate,
+                    lineDiscount = lineDisc,
+                    hsnCode = hsn,
+                    gstRate = gst,
+                    isTaxCreditable = line.isTaxCreditable,
+                    imeis = imeis.takeIf { it.isNotEmpty() },
+                    unit = unit,
+                    newProduct = PurchaseInvoiceLineInputNewProduct(
+                        name = line.newProductName.trim(),
+                        category = line.newProductCategory.trim().takeIf { it.isNotEmpty() },
+                        sellPrice = sellPrice,
+                        mrp = mrp,
+                        exchangePrice = exchangePrice,
+                        gstRate = gst,
+                        isTaxable = gst > BigDecimal.ZERO,
+                        hsnCode = hsn,
+                        barcode = line.barcode.trim().takeIf { it.isNotEmpty() },
+                        unitOfMeasure = unit,
+                        allowDecimalQty = false,
+                        isSerialized = imeis.isNotEmpty(),
+                    ),
+                )
+            } else {
+                PurchaseInvoiceLineInput(
+                    productId = line.productId.trim(),
+                    qty = qty,
+                    purchaseRate = rate,
+                    productVariantId = line.productVariantId?.trim()?.takeIf { it.isNotEmpty() },
+                    lineDiscount = lineDisc,
+                    hsnCode = hsn,
+                    gstRate = gst,
+                    isTaxCreditable = line.isTaxCreditable,
+                    imeis = imeis.takeIf { it.isNotEmpty() },
+                    unit = unit,
+                )
+            }
         }
 
         val command = CreatePurchaseInvoiceCommand(
@@ -1541,6 +1873,8 @@ class SuppliersViewModel @Inject constructor(
                         it.copy(purchaseInvoiceFormDraft = null, unresolvedPurchaseInvoiceDraft = null)
                     }
                     catalogueRepository.syncBranchInventory(branchId)
+                    catalogueRepository.syncProducts()
+                    barcodeRepository.syncAllBarcodes(branchId)
                     refreshReferenceData()
                     loadPurchaseInvoices(page = 1, append = false)
                     loadPurchases(page = 1, append = false)
@@ -1642,8 +1976,24 @@ class SuppliersViewModel @Inject constructor(
         val seenImeis = mutableSetOf<String>()
         draft.lines.forEachIndexed { idx, line ->
             val label = "Line ${idx + 1}"
-            if (line.productId.isBlank()) {
-                return ApiError(code = "product_required", message = "$label: Select a product.")
+            if (line.isNewProduct) {
+                if (line.newProductName.trim().isEmpty()) {
+                    return ApiError(code = "invalid_inline_product", message = "$label: Enter a product name.")
+                }
+                if (line.sellPriceText.trim().isNotEmpty() && parseBoundedNonNegativeMoney(line.sellPriceText) == null) {
+                    return ApiError(code = "invalid_inline_product", message = "$label: Enter a valid non-negative sell price.")
+                }
+                if (line.mrpText.trim().isNotEmpty() && parseBoundedNonNegativeMoney(line.mrpText) == null) {
+                    return ApiError(code = "invalid_mrp", message = "$label: Enter a valid non-negative MRP.")
+                }
+                if (line.exchangePriceText.trim().isNotEmpty() && parseBoundedNonNegativeMoney(line.exchangePriceText) == null) {
+                    return ApiError(code = "invalid_exchange_price", message = "$label: Enter a valid non-negative exchange price.")
+                }
+                if (line.barcode.trim().length > 64) {
+                    return ApiError(code = "barcode_lookup_invalid", message = "$label: Barcode cannot exceed 64 characters.")
+                }
+            } else if (line.productId.isBlank()) {
+                return ApiError(code = "product_required", message = "$label: Select a product or toggle New product.")
             }
             val qty = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(line.qtyText)
                 ?: return ApiError(code = "invalid_qty", message = "$label: Quantity must be greater than zero (up to 3 decimals).")
@@ -2276,6 +2626,8 @@ class SuppliersViewModel @Inject constructor(
                     val pendingAttachment = frozenDraft.attachment?.copy(branchId = branchId)
                     _uiState.update { it.copy(purchaseFormDraft = null, unresolvedPurchaseDraft = null) }
                     catalogueRepository.syncBranchInventory(branchId)
+                    catalogueRepository.syncProducts()
+                    barcodeRepository.syncAllBarcodes(branchId)
                     refreshReferenceData()
                     loadPurchases(page = 1, append = false)
 

@@ -171,11 +171,11 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         sale1.AttachSavingsBenefit(50m, 5m);
         db.Sales.Add(sale1);
         db.SaleItems.Add(SaleItem.Create(
-            _tenantId, sale1.Id, cooker.Id, cooker.Name, cooker.Category, 1,
+            _tenantId, sale1.Id, cooker.Id, cooker.Name, cooker.Category ?? "Uncategorized", 1,
             1900m, 1200m, "7615", false, 1610.17m, 144.92m, 144.91m, null,
             productVariantId: cookerVariant.Id, listPricePerUnit: 2000m, discountAmount: 100m, discountPercent: 5m));
         db.SaleItems.Add(SaleItem.Create(
-            _tenantId, sale1.Id, flask.Id, flask.Name, flask.Category, 1,
+            _tenantId, sale1.Id, flask.Id, flask.Name, flask.Category ?? "Uncategorized", 1,
             1000m, null, "9617", false, 847.46m, 76.27m, 76.27m, null));
         db.CustomerLedgerEntries.Add(CustomerLedgerEntry.CreateDebit(_tenantId, customer.Id, sale1.Id, CustomerLedgerEntryType.Invoice, 2700m, _branchAId, _day1, sale1.InvoiceNumber, ToUtc(_day1, 10, 0)));
         db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, sale1.Id, 2000m, PaymentMode.Cash, _day1, _ownerUserId, ToUtc(_day1, 10, 0)));
@@ -188,7 +188,7 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
             1694.92m, 152.54m, 152.54m, 2000m, 0m, 2000m, PaymentMode.UPI, null, null, _ownerUserId, ToUtc(_day2, 11, 0));
         db.Sales.Add(sale2);
         db.SaleItems.Add(SaleItem.Create(
-            _tenantId, sale2.Id, flask.Id, flask.Name, flask.Category, 2,
+            _tenantId, sale2.Id, flask.Id, flask.Name, flask.Category ?? "Uncategorized", 2,
             1000m, 600m, "9617", false, 1694.92m, 152.54m, 152.54m, null));
         db.CustomerPayments.Add(CustomerPayment.Create(_tenantId, sale2.Id, 2000m, PaymentMode.UPI, _day2, _ownerUserId, ToUtc(_day2, 11, 0)));
 
@@ -271,7 +271,7 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         exSale.ApplyExchangeCredit(600m);
         db.Sales.Add(exSale);
         db.SaleItems.Add(SaleItem.Create(
-            _tenantId, exSale.Id, flask.Id, flask.Name, flask.Category, 1,
+            _tenantId, exSale.Id, flask.Id, flask.Name, flask.Category ?? "Uncategorized", 1,
             600m, 400m, "9617", false, 508.47m, 45.76m, 45.77m, null));
         db.SaleExchanges.Add(SaleExchange.Create(
             _tenantId, _branchAId, sale1.Id, exSale.Id, _branchAId,

@@ -63,6 +63,7 @@ public static class QueryFilters
         ApplyFilter<Product>(modelBuilder, scopeAccess, (p, s) => p.TenantId == s.TenantId);
         ApplyFilter<ProductVariant>(modelBuilder, scopeAccess, (pv, s) => pv.TenantId == s.TenantId);
         ApplyFilter<ProductBarcode>(modelBuilder, scopeAccess, (pb, s) => pb.TenantId == s.TenantId);
+        ApplyFilter<ExternalBarcodeCache>(modelBuilder, scopeAccess, (ebc, s) => ebc.TenantId == s.TenantId);
         ApplyFilter<BranchInventory>(modelBuilder, scopeAccess, (bi, s) => bi.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(bi.BranchId)));
         ApplyFilter<InventoryCostPool>(modelBuilder, scopeAccess, (icp, s) => icp.TenantId == s.TenantId);
         ApplyFilter<InventoryCostHistory>(modelBuilder, scopeAccess, (ich, s) => ich.TenantId == s.TenantId && (s.AllBranches || s.BranchIds.Contains(ich.BranchId)));

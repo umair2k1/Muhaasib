@@ -26,7 +26,7 @@ import java.util.Arrays
         BarcodeCacheEntity::class,
         CachedInvoiceRangeEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -288,6 +288,17 @@ abstract class MuhaasibDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `cached_products` ADD COLUMN `mrp` TEXT")
+                db.execSQL("ALTER TABLE `cached_products` ADD COLUMN `exchangePrice` TEXT")
+                db.execSQL("ALTER TABLE `cached_inventory` ADD COLUMN `mrp` TEXT")
+                db.execSQL("ALTER TABLE `cached_inventory` ADD COLUMN `exchangePrice` TEXT")
+                db.execSQL("ALTER TABLE `cached_barcodes` ADD COLUMN `mrp` TEXT")
+                db.execSQL("ALTER TABLE `cached_barcodes` ADD COLUMN `exchangePrice` TEXT")
+            }
+        }
+
         fun createEncrypted(
             context: Context,
             databaseKeyManager: DatabaseKeyManager,
@@ -310,7 +321,7 @@ abstract class MuhaasibDatabase : RoomDatabase() {
                 val factory = createSqlCipherFactory(dek)
                 return Room.databaseBuilder(context, MuhaasibDatabase::class.java, dbName)
                     .openHelperFactory(factory)
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
             } finally {
                 Arrays.fill(dek, 0.toByte())

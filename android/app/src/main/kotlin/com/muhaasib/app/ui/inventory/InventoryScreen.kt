@@ -103,7 +103,9 @@ fun InventoryScreen(
         secondaryUnitOfMeasure: String?,
         secondaryToBaseFactorText: String,
         clearSecondaryUnit: Boolean,
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        mrpText: String,
+        exchangePriceText: String,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onOpenProductEditor: (ProductCacheEntity?) -> Unit = {},
     onCloseProductEditor: () -> Unit = {},
     onRecordStockIn: (
@@ -418,12 +420,25 @@ fun InventoryScreen(
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
                                                     Text(
-                                                        text = "${item.category} · GST ${item.gstRate.toPlainString()}%",
+                                                        text = "${item.category.ifBlank { stringResource(R.string.category_uncategorized) }} · GST ${item.gstRate.toPlainString()}%",
                                                         style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1,
                                                         overflow = TextOverflow.Ellipsis,
                                                     )
+                                                    val extraPrices = buildList {
+                                                        item.mrp?.let { add(stringResource(R.string.pos_mrp_badge, Formatters.currency(it))) }
+                                                        item.exchangePrice?.let { add(stringResource(R.string.pos_exchange_price_label, Formatters.currency(it))) }
+                                                    }
+                                                    if (extraPrices.isNotEmpty()) {
+                                                        Text(
+                                                            text = extraPrices.joinToString(" · "),
+                                                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
                                                 }
                                                 Spacer(Modifier.width(8.dp))
                                                 CurrencyText(
@@ -543,7 +558,7 @@ fun InventoryScreen(
                                                 )
                                                 Text(
                                                     text = listOfNotNull(
-                                                        product.category,
+                                                        product.category.ifBlank { stringResource(R.string.category_uncategorized) },
                                                         product.hsnCode?.takeIf { it.isNotBlank() }
                                                             ?.let { stringResource(R.string.inventory_hsn_prefix, it) },
                                                     ).joinToString(" · "),
@@ -566,6 +581,19 @@ fun InventoryScreen(
                                                     style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
+                                                val extraPrices = buildList {
+                                                    product.mrp?.let { add(stringResource(R.string.pos_mrp_badge, Formatters.currency(it))) }
+                                                    product.exchangePrice?.let { add(stringResource(R.string.pos_exchange_price_label, Formatters.currency(it))) }
+                                                }
+                                                if (extraPrices.isNotEmpty()) {
+                                                    Text(
+                                                        text = extraPrices.joinToString(" · "),
+                                                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
                                                 val uomParts = buildList {
                                                     add(stringResource(R.string.inventory_unit_badge, product.unitOfMeasure))
                                                     if (product.allowDecimalQty) {
@@ -787,7 +815,7 @@ fun InventoryScreen(
                 editingProduct = null
                 onCloseProductEditor()
             },
-            onSave = { name, category, hsn, gst, taxable, purchase, sell, overridePrice, desc, catId, attrVals, uom, allowDecimal, secUnit, secFactor, clearSec ->
+            onSave = { name, category, hsn, gst, taxable, purchase, sell, overridePrice, desc, catId, attrVals, uom, allowDecimal, secUnit, secFactor, clearSec, mrpText, exchangePriceText ->
                 onSaveProduct(
                     editingProduct?.id,
                     name,
@@ -806,6 +834,8 @@ fun InventoryScreen(
                     secUnit,
                     secFactor,
                     clearSec,
+                    mrpText,
+                    exchangePriceText,
                 )
             },
         )

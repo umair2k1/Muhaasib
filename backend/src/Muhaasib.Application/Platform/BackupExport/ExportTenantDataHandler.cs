@@ -146,7 +146,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 p.IsTaxable, p.HsnCode, p.Description, p.IsActive, p.CreatedAt,
                 p.IsSerialized, p.WarrantyMonths, p.RequiresSerialForWarranty,
                 p.SavingsSpecialPrice,
-                p.UnitOfMeasure, p.AllowDecimalQty, p.SecondaryUnitOfMeasure, p.SecondaryToBaseFactor
+                p.UnitOfMeasure, p.AllowDecimalQty, p.SecondaryUnitOfMeasure, p.SecondaryToBaseFactor,
+                p.Mrp, p.ExchangePrice
             ))
             .ToArrayAsync(ct);
 

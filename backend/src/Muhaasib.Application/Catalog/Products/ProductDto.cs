@@ -16,7 +16,9 @@ public record ProductVariantDto(
     string? UnitOfMeasure = null,
     bool? AllowDecimalQty = null,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null);
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);
 
 public record ProductVariantInput(
     string Sku,
@@ -30,12 +32,14 @@ public record ProductVariantInput(
     string? UnitOfMeasure = null,
     bool? AllowDecimalQty = null,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null);
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);
 
 public record ProductDto(
     Guid Id,
     string Name,
-    string Category,
+    string? Category,
     decimal SellPrice,
     decimal PurchasePrice,
     decimal GstRate,
@@ -55,4 +59,6 @@ public record ProductDto(
     string UnitOfMeasure = "pcs",
     bool AllowDecimalQty = false,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null);
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);

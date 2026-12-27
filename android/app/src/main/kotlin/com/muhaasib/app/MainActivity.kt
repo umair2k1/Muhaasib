@@ -11,8 +11,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -349,7 +354,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 internal fun MuhaasibRoot(
     sessionViewModel: SessionViewModel = hiltViewModel(),
@@ -444,8 +449,15 @@ internal fun MuhaasibRoot(
             )
         }
         CompositionLocalProvider(LocalErrorDiagnosticContext provides loginDiagnosticContext) {
-            Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { padding ->
-                Column(modifier = Modifier.padding(padding)) {
+            Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.imePadding()) },
+            ) { padding ->
+                Column(
+                    modifier = Modifier
+                        .padding(padding)
+                        .consumeWindowInsets(padding)
+                        .imePadding(),
+                ) {
                     if (updateUiState.shouldShowBanner) {
                         AppUpdateBanner(
                             state = updateUiState,
@@ -603,16 +615,19 @@ internal fun MuhaasibRoot(
                 !st.warningMessage.isNullOrBlank()
         }
 
+    val isImeVisible = WindowInsets.isImeVisible
     CompositionLocalProvider(
         LocalErrorDiagnosticContext provides activeDiagnosticContext,
         LocalRootFabController provides rootFabController,
         LocalShellRoute provides currentRoute,
     ) {
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { SnackbarHost(snackbarHostState, modifier = Modifier.imePadding()) },
         floatingActionButton = {
-            rootFabController.fabSpec?.let { spec ->
-                RenderRootFab(spec)
+            if (!isImeVisible) {
+                rootFabController.fabSpec?.let { spec ->
+                    RenderRootFab(spec)
+                }
             }
         },
         topBar = {
@@ -744,7 +759,8 @@ internal fun MuhaasibRoot(
             )
         },
         bottomBar = {
-            NavigationBar {
+            if (!isImeVisible) {
+                NavigationBar {
                 BottomNavDestination.entries.forEach { destination ->
                     val isSelected = when (destination) {
                         BottomNavDestination.MORE ->
@@ -783,9 +799,15 @@ internal fun MuhaasibRoot(
                     )
                 }
             }
+            }
         },
     ) { padding ->
-        Column(modifier = Modifier.padding(padding)) {
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding(),
+        ) {
             if (showExpandedSyncBar && syncQueueState != null) {
                 GlobalSyncStatusBar(
                     status = syncQueueState.globalStatus,
@@ -848,6 +870,9 @@ internal fun MuhaasibRoot(
                         onSelectCustomer = vm::selectCustomer,
                         onCreateQuickCustomer = vm::createQuickCustomer,
                         onDiscountChanged = vm::onDiscountChanged,
+                        onDiscountModeChanged = vm::onDiscountModeChanged,
+                        onToggleLineExchangePrice = vm::toggleLineExchangePrice,
+                        onSetLineDiscount = vm::setLineDiscount,
                         onPaymentModeSelected = vm::onPaymentModeSelected,
                         onAmountPaidChanged = vm::onAmountPaidChanged,
                         onPaymentReferenceChanged = vm::onPaymentReferenceChanged,
@@ -1294,6 +1319,10 @@ internal fun MuhaasibRoot(
                             onRemovePurchaseInvoiceLine = vm::removePurchaseInvoiceLine,
                             onUpdatePurchaseInvoiceLine = vm::updatePurchaseInvoiceLine,
                             onSelectProductForInvoiceLine = vm::selectProductForInvoiceLine,
+                            onStartNewProductForInvoiceLine = vm::startNewProductForInvoiceLine,
+                            onPurchaseBarcodeScanned = vm::onPurchaseBarcodeScanned,
+                            onSearchHsn = vm::searchHsnCodes,
+                            onApplyBoxLabelOcr = vm::applyBoxLabelOcrResult,
                             onSearchPickerProducts = vm::searchProductsForPicker,
                             onSetPurchaseInvoiceDraftAttachment = vm::setPurchaseInvoiceDraftAttachment,
                             onDismissPurchaseInvoiceDialog = vm::dismissPurchaseInvoiceDialog,
@@ -2427,6 +2456,7 @@ internal fun MuhaasibRoot(
                         dynamicColor = dynamicColor,
                         onSelectThemeMode = { mode -> persistAppearanceChange { onSelectThemeMode(mode) } },
                         onToggleDynamicColor = { enabled -> persistAppearanceChange { onToggleDynamicColor(enabled) } },
+                        onToggleSmartConsumerLookup = vm::setSmartConsumerLookupEnabled,
                         appVersionLabel = appVersionLabel,
                         updateUiState = updateUiState,
                         onCheckForUpdates = onCheckForUpdates,

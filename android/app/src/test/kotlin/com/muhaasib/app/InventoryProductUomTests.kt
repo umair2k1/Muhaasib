@@ -407,7 +407,7 @@ class InventoryProductUomTests {
                     error = null,
                     onDismissError = {},
                     onDismiss = {},
-                    onSave = { _, _, _, _, _, _, _, _, _, _, _, uom, allowDecimal, secUnit, secFactor, clearSec ->
+                    onSave = { _, _, _, _, _, _, _, _, _, _, _, uom, allowDecimal, secUnit, secFactor, clearSec, _, _ ->
                         savedUom = uom
                         savedAllowDecimal = allowDecimal
                         savedSecondary = secUnit
@@ -480,7 +480,7 @@ class InventoryProductUomTests {
                     error = null,
                     onDismissError = {},
                     onDismiss = {},
-                    onSave = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onSave = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
                 )
             }
         }

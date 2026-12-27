@@ -2940,7 +2940,9 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 unitOfMeasure: p.UnitOfMeasure,
                 allowDecimalQty: p.AllowDecimalQty,
                 secondaryUnitOfMeasure: p.SecondaryUnitOfMeasure,
-                secondaryToBaseFactor: p.SecondaryToBaseFactor
+                secondaryToBaseFactor: p.SecondaryToBaseFactor,
+                mrp: p.Mrp,
+                exchangePrice: p.ExchangePrice
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;

@@ -15,12 +15,28 @@ public class UpdateProductValidator : AbstractValidator<UpdateProductCommand>
                 .NotEmpty().WithMessage("Product name cannot be empty.");
         });
 
-        When(x => x.Category != null, () =>
+        When(x => !string.IsNullOrWhiteSpace(x.Category), () =>
         {
             RuleFor(x => x.Category)
-                .Must(c => !string.IsNullOrWhiteSpace(c) && c.Trim().Length <= 100)
+                .Must(c => c!.Trim().Length <= 100)
                 .WithErrorCode("invalid_product_category")
-                .WithMessage("Product category is required and must be 100 characters or fewer.");
+                .WithMessage("Product category must be 100 characters or fewer.");
+        });
+
+        When(x => x.Mrp.HasValue, () =>
+        {
+            RuleFor(x => x.Mrp!.Value)
+                .GreaterThanOrEqualTo(0)
+                .WithErrorCode("invalid_mrp")
+                .WithMessage("MRP cannot be negative.");
+        });
+
+        When(x => x.ExchangePrice.HasValue, () =>
+        {
+            RuleFor(x => x.ExchangePrice!.Value)
+                .GreaterThanOrEqualTo(0)
+                .WithErrorCode("invalid_exchange_price")
+                .WithMessage("Exchange price cannot be negative.");
         });
 
         When(x => x.SellPrice.HasValue, () =>

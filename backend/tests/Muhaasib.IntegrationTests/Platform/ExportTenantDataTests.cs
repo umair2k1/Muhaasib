@@ -164,7 +164,7 @@ public class ExportTenantDataTests : IAsyncLifetime
             customer.Id, customer.Name, null,
             60000m, 5400m, 5400m, 70800m, 0m, 70800m,
             "Cash", null, null, _userId);
-        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category, 1, 60000m, 45000m, "85171200", false, 60000m, 5400m, 5400m, "350000000000001");
+        var itemA = SaleItem.Create(_tenantId, saleA.Id, product.Id, product.Name, product.Category ?? "Uncategorized", 1, 60000m, 45000m, "85171200", false, 60000m, 5400m, 5400m, "350000000000001");
         saleA.AddItem(itemA);
         db.Sales.Add(saleA);
         _saleAId = saleA.Id;
@@ -174,7 +174,7 @@ public class ExportTenantDataTests : IAsyncLifetime
             customer.Id, customer.Name, null,
             60000m, 5400m, 5400m, 70800m, 0m, 70800m,
             "UPI", null, null, _userId);
-        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category, 1, 60000m, 45000m, "85171200", false, 60000m, 5400m, 5400m, "350000000000002");
+        var itemB = SaleItem.Create(_tenantId, saleB.Id, product.Id, product.Name, product.Category ?? "Uncategorized", 1, 60000m, 45000m, "85171200", false, 60000m, 5400m, 5400m, "350000000000002");
         saleB.AddItem(itemB);
         db.Sales.Add(saleB);
         _saleBId = saleB.Id;

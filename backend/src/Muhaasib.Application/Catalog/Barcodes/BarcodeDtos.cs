@@ -21,7 +21,9 @@ public record ProductBarcodeDto(
     string? Category = null,
     decimal? SellPrice = null,
     decimal? GstRate = null,
-    string? HsnCode = null);
+    string? HsnCode = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);
 
 public record PosBarcodeLookupDto(
     Guid ProductId,
@@ -29,7 +31,7 @@ public record PosBarcodeLookupDto(
     string ProductName,
     string VariantName,
     string Sku,
-    string Category,
+    string? Category,
     decimal SellPrice,
     decimal? WholesalePrice,
     decimal? MinimumSellingPrice,
@@ -39,7 +41,9 @@ public record PosBarcodeLookupDto(
     string StockStatus,
     string MatchedBarcode,
     string BarcodeType,
-    string Format);
+    string Format,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null);
 
 public record BarcodeLabelPdfDto(
     string ShopName,
@@ -54,7 +58,8 @@ public record BarcodeLabelPdfDto(
 public record BarcodeSettingsConfig(
     bool AllowDuplicateBarcodeAcrossVariants = false,
     string InternalBarcodePrefix = InternalBarcodeGenerator.DefaultPrefix,
-    string InternalBarcodeFormat = BarcodeFormats.Code128);
+    string InternalBarcodeFormat = BarcodeFormats.Code128,
+    bool EnableSmartConsumerLookup = false);
 
 public interface IBarcodeLabelPdfRenderer
 {

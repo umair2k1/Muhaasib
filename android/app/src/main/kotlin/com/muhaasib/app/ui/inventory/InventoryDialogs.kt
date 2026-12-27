@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -81,10 +82,17 @@ internal fun VariantBarcodesDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.95f)
+            .widthIn(max = 520.dp)
+            .imePadding(),
         title = { Text(stringResource(R.string.inventory_barcodes_title, state.product.name)) },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (error != null) {
@@ -273,6 +281,8 @@ internal fun ProductEditorDialog(
         secondaryUnitOfMeasure: String?,
         secondaryToBaseFactorText: String,
         clearSecondaryUnit: Boolean,
+        mrpText: String,
+        exchangePriceText: String,
     ) -> Unit,
 ) {
     var name by remember(editingProduct) { mutableStateOf(editingProduct?.name.orEmpty()) }
@@ -332,6 +342,8 @@ internal fun ProductEditorDialog(
     var gstRate by remember(editingProduct) { mutableStateOf(editingProduct?.gstRate?.toPlainString() ?: "18") }
     var purchasePrice by remember(editingProduct) { mutableStateOf(editingProduct?.purchasePrice?.toPlainString().orEmpty()) }
     var sellPrice by remember(editingProduct) { mutableStateOf(editingProduct?.sellPrice?.toPlainString().orEmpty()) }
+    var mrp by remember(editingProduct) { mutableStateOf(editingProduct?.mrp?.toPlainString().orEmpty()) }
+    var exchangePrice by remember(editingProduct) { mutableStateOf(editingProduct?.exchangePrice?.toPlainString().orEmpty()) }
     var branchOverride by remember(editingProduct) { mutableStateOf("") }
     var description by remember(editingProduct) { mutableStateOf(editingProduct?.description.orEmpty()) }
 
@@ -340,7 +352,8 @@ internal fun ProductEditorDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth(0.95f)
-            .widthIn(max = 520.dp),
+            .widthIn(max = 520.dp)
+            .imePadding(),
         title = {
             Text(
                 stringResource(
@@ -410,6 +423,14 @@ internal fun ProductEditorDialog(
                         expanded = categoryMenuExpanded,
                         onDismissRequest = { categoryMenuExpanded = false },
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.inventory_category_none)) },
+                            onClick = {
+                                categoryMenuExpanded = false
+                                category = ""
+                                selectedCategoryId = null
+                            },
+                        )
                         availableCategories.forEach { cat ->
                             DropdownMenuItem(
                                 text = { Text(cat.name.orEmpty()) },
@@ -551,6 +572,31 @@ internal fun ProductEditorDialog(
                         value = sellPrice,
                         onValueChange = { sellPrice = it },
                         label = { Text(stringResource(R.string.inventory_field_sell_price)) },
+                        textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = mrp,
+                        onValueChange = { mrp = it },
+                        label = { Text(stringResource(R.string.inventory_field_mrp)) },
+                        textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = exchangePrice,
+                        onValueChange = { exchangePrice = it },
+                        label = { Text(stringResource(R.string.inventory_field_exchange_price)) },
                         textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -764,6 +810,8 @@ internal fun ProductEditorDialog(
                         secondaryUnit,
                         if (secondaryUnit != null) secondaryFactorText else "",
                         editingProduct != null && secondaryUnit == null && hadSecondaryUnit,
+                        mrp,
+                        exchangePrice,
                     )
                 },
                 enabled = !isSubmitting && !isLoadingDetail,
@@ -816,7 +864,8 @@ internal fun StockInDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier
             .fillMaxWidth(0.95f)
-            .widthIn(max = 520.dp),
+            .widthIn(max = 520.dp)
+            .imePadding(),
         title = { Text(stringResource(R.string.inventory_stock_in)) },
         text = {
             Column(
@@ -888,8 +937,9 @@ internal fun StockInDialog(
                         onDismissRequest = { productExpanded = false },
                     ) {
                         products.forEach { product ->
+                            val categoryLabel = product.category.ifBlank { stringResource(R.string.category_uncategorized) }
                             DropdownMenuItem(
-                                text = { Text("${product.name} (${product.category})") },
+                                text = { Text("${product.name} ($categoryLabel)") },
                                 onClick = {
                                     selectedProduct = product
                                     if (unitCost.isBlank()) {

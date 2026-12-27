@@ -78,6 +78,17 @@ public class PricingResolver
             }
             standardPrice = wholesalePrice.Value;
         }
+        else if (priceTier == PriceTier.Exchange)
+        {
+            var exchangePrice = variant?.ExchangePrice ?? product.ExchangePrice;
+            if (!exchangePrice.HasValue)
+            {
+                throw new DomainValidationException(
+                    "exchange_price_not_configured",
+                    $"Exchange price is not configured for '{product.Name}'.");
+            }
+            standardPrice = exchangePrice.Value;
+        }
         else
         {
             var retailPrice = variant?.SellPrice ?? product.SellPrice;
@@ -226,7 +237,7 @@ public class PricingResolver
         return new ResolvedCartLine(
             product.Id,
             product.Name,
-            product.Category,
+            product.Category ?? "Uncategorized",
             baseQty,
             pricePerUnit,
             costBasis,

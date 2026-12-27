@@ -52,7 +52,9 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Produc
                         v.UnitOfMeasure,
                         v.AllowDecimalQty,
                         v.SecondaryUnitOfMeasure,
-                        v.SecondaryToBaseFactor))
+                        v.SecondaryToBaseFactor,
+                        v.Mrp,
+                        v.ExchangePrice))
                     .ToList(),
                 p.WholesalePrice,
                 p.MinimumSellingPrice,
@@ -63,7 +65,9 @@ public class GetProductByIdHandler : IRequestHandler<GetProductByIdQuery, Produc
                 p.UnitOfMeasure,
                 p.AllowDecimalQty,
                 p.SecondaryUnitOfMeasure,
-                p.SecondaryToBaseFactor))
+                p.SecondaryToBaseFactor,
+                p.Mrp,
+                p.ExchangePrice))
             .FirstOrDefaultAsync(ct);
 
         if (dto == null)

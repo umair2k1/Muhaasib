@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Approvals;
 using Muhaasib.Application.Cash;
+using Muhaasib.Application.Catalog.Barcodes;
+using Muhaasib.Application.Catalog.Products;
 using Muhaasib.Application.Identity;
 using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
@@ -125,16 +127,147 @@ internal static class PurchaseInvoicePostingService
         }
 
         var seenImeis = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenNewBarcodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var lineSpecs = new List<PurchaseInvoiceLineSpec>(request.Lines.Count);
         var convertedLines = new List<QuantityConversionResult>(request.Lines.Count);
         var lineImeis = new List<IReadOnlyList<string>?>(request.Lines.Count);
+        var autoCreatedProducts = new List<(Product Product, ProductVariant Variant, ProductBarcode? Barcode)>();
+        BarcodeSettingsConfig? barcodeSettings = null;
 
         for (var i = 0; i < request.Lines.Count; i++)
         {
             var line = request.Lines[i];
-            var convertedQty = await UomResolutionHelper.ConvertToBaseAsync(
-                db, scope.TenantId, line.ProductId, line.ProductVariantId,
-                line.Qty, line.Unit, allowZero: false, fieldName: $"Line {i + 1} quantity", ct: ct);
+            Guid resolvedProductId;
+            Guid? resolvedVariantId = line.ProductVariantId;
+            QuantityConversionResult convertedQty;
+            string? resolvedHsn = line.HsnCode;
+            decimal resolvedGst = line.GstRate;
+
+            if (line.NewProduct is not null)
+            {
+                if (line.ProductId.HasValue && line.ProductId.Value != Guid.Empty)
+                {
+                    throw new DomainValidationException(
+                        "invalid_inline_product",
+                        $"Line {i + 1}: Specify either ProductId or NewProduct, not both.");
+                }
+
+                var np = line.NewProduct;
+                if (string.IsNullOrWhiteSpace(np.Name))
+                {
+                    throw new DomainValidationException(
+                        "invalid_inline_product",
+                        $"Line {i + 1}: New product name is required.");
+                }
+
+                var category = await CatalogAttributeHelper.ResolveCategoryAsync(
+                    db, scope.TenantId, np.CategoryId, np.Category, ct);
+                var effectiveCategoryName = category?.Name ?? np.Category;
+                resolvedHsn = !string.IsNullOrWhiteSpace(line.HsnCode) ? line.HsnCode : np.HsnCode;
+                resolvedGst = line.GstRate > 0m ? line.GstRate : np.GstRate;
+
+                var product = Product.Create(
+                    tenantId: scope.TenantId,
+                    name: np.Name,
+                    category: effectiveCategoryName,
+                    sellPrice: np.SellPrice,
+                    purchasePrice: line.PurchaseRate,
+                    gstRate: resolvedGst,
+                    hsnCode: string.IsNullOrWhiteSpace(resolvedHsn) ? null : resolvedHsn.Trim(),
+                    createdAt: now,
+                    categoryId: category?.Id,
+                    wholesalePrice: np.WholesalePrice,
+                    minimumSellingPrice: np.MinimumSellingPrice,
+                    isSerialized: np.IsSerialized,
+                    warrantyMonths: np.WarrantyMonths,
+                    unitOfMeasure: np.UnitOfMeasure ?? line.Unit,
+                    allowDecimalQty: np.AllowDecimalQty,
+                    mrp: np.Mrp,
+                    exchangePrice: np.ExchangePrice);
+                product.SetTaxable(np.IsTaxable);
+
+                var defaultSku = $"SKU-{product.Id.ToString("N")[..8].ToUpperInvariant()}";
+                var defaultVariant = ProductVariant.Create(
+                    tenantId: scope.TenantId,
+                    productId: product.Id,
+                    sku: defaultSku,
+                    name: "Default",
+                    sellPrice: product.SellPrice,
+                    purchasePrice: product.PurchasePrice,
+                    isDefault: true,
+                    createdAt: now,
+                    wholesalePrice: product.WholesalePrice,
+                    minimumSellingPrice: product.MinimumSellingPrice,
+                    mrp: product.Mrp,
+                    exchangePrice: product.ExchangePrice);
+
+                ProductBarcode? barcodeEntity = null;
+                if (!string.IsNullOrWhiteSpace(np.Barcode))
+                {
+                    var normalizedBc = ProductBarcode.Normalize(np.Barcode);
+                    barcodeSettings ??= await BarcodeSettingsHelper.LoadAsync(db, scope.TenantId, ct);
+                    if (!barcodeSettings.AllowDuplicateBarcodeAcrossVariants)
+                    {
+                        if (!seenNewBarcodes.Add(normalizedBc))
+                        {
+                            throw new DomainException(
+                                "barcode_already_assigned",
+                                $"Barcode '{np.Barcode.Trim()}' appears on multiple new product lines in this invoice.");
+                        }
+
+                        var existsInDb = await db.Set<ProductBarcode>()
+                            .AsNoTracking()
+                            .AnyAsync(b => b.TenantId == scope.TenantId && b.NormalizedBarcode == normalizedBc, ct);
+                        if (existsInDb)
+                        {
+                            throw new DomainException(
+                                "barcode_already_assigned",
+                                $"Barcode '{np.Barcode.Trim()}' is already assigned to an existing product.");
+                        }
+                    }
+
+                    barcodeEntity = ProductBarcode.Create(
+                        tenantId: scope.TenantId,
+                        productId: product.Id,
+                        productVariantId: defaultVariant.Id,
+                        barcode: np.Barcode,
+                        barcodeType: BarcodeTypes.Manufacturer,
+                        isPrimary: true,
+                        createdByUserId: scope.UserId,
+                        createdAt: now);
+                }
+
+                await db.Set<Product>().AddAsync(product, ct);
+                await db.Set<ProductVariant>().AddAsync(defaultVariant, ct);
+                if (barcodeEntity is not null)
+                {
+                    await db.Set<ProductBarcode>().AddAsync(barcodeEntity, ct);
+                }
+
+                autoCreatedProducts.Add((product, defaultVariant, barcodeEntity));
+                resolvedProductId = product.Id;
+                resolvedVariantId = defaultVariant.Id;
+                convertedQty = QuantityRules.ConvertToBase(
+                    line.Qty,
+                    line.Unit,
+                    product.ResolveEffectiveUom(defaultVariant),
+                    allowZero: false,
+                    fieldName: $"Line {i + 1} quantity");
+            }
+            else
+            {
+                if (!line.ProductId.HasValue || line.ProductId.Value == Guid.Empty)
+                {
+                    throw new DomainValidationException(
+                        "invalid_product_id",
+                        $"Line {i + 1}: Product ID is required when NewProduct is not supplied.");
+                }
+
+                resolvedProductId = line.ProductId.Value;
+                convertedQty = await UomResolutionHelper.ConvertToBaseAsync(
+                    db, scope.TenantId, resolvedProductId, resolvedVariantId,
+                    line.Qty, line.Unit, allowZero: false, fieldName: $"Line {i + 1} quantity", ct: ct);
+            }
 
             if (line.Imeis is { Count: > 0 })
             {
@@ -164,13 +297,13 @@ internal static class PurchaseInvoicePostingService
             }
 
             lineSpecs.Add(new PurchaseInvoiceLineSpec(
-                ProductId: line.ProductId,
-                ProductVariantId: line.ProductVariantId,
+                ProductId: resolvedProductId,
+                ProductVariantId: resolvedVariantId,
                 Qty: convertedQty.BaseQty,
                 PurchaseRate: line.PurchaseRate,
                 LineDiscount: line.LineDiscount,
-                HsnCode: line.HsnCode,
-                GstRate: line.GstRate,
+                HsnCode: resolvedHsn,
+                GstRate: resolvedGst,
                 IsTaxCreditable: line.IsTaxCreditable));
             convertedLines.Add(convertedQty);
             lineImeis.Add(line.Imeis);
@@ -438,6 +571,34 @@ internal static class PurchaseInvoicePostingService
                 isInflow: false, invoice.AmountPaid, invoice.PurchaseDate,
                 "PurchasePayment", invoice.Id.ToString(), $"Unregistered purchase invoice {invoice.Id}",
                 scope.UserId, deviceId, operationId, now, ct);
+        }
+
+        if (autoCreatedProducts.Count > 0)
+        {
+            foreach (var created in autoCreatedProducts)
+            {
+                await audit.WriteAsync(
+                    branchId,
+                    "purchase_invoice.product_auto_created",
+                    "Product",
+                    created.Product.Id.ToString(),
+                    new
+                    {
+                        PurchaseInvoiceId = invoice.Id,
+                        ProductId = created.Product.Id,
+                        VariantId = created.Variant.Id,
+                        created.Product.Name,
+                        created.Product.Category,
+                        created.Product.HsnCode,
+                        created.Product.GstRate,
+                        created.Product.PurchasePrice,
+                        created.Product.SellPrice,
+                        created.Product.Mrp,
+                        created.Product.ExchangePrice,
+                        Barcode = created.Barcode?.Barcode
+                    },
+                    ct);
+            }
         }
 
         await audit.WriteAsync(

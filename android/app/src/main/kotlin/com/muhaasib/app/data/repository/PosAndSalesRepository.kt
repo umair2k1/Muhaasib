@@ -44,6 +44,9 @@ data class CartItemInput(
     val overridePricePerUnit: BigDecimal? = null,
     val productVariantId: String? = null,
     val unit: String? = null,
+    val priceTier: String? = null,
+    val discountPercent: BigDecimal? = null,
+    val discountAmount: BigDecimal? = null,
 )
 
 data class PaymentInput(
@@ -77,6 +80,7 @@ class PosAndSalesRepository @Inject constructor(
         branchId: String? = null,
         expectedGeneration: Long? = null,
         dueDate: String? = null,
+        invoiceDiscountPercent: BigDecimal? = null,
     ): AppResult<CheckoutResult> = withContext(ioDispatcher) {
         val command = CheckoutCommand(
             lines = lines.map {
@@ -88,11 +92,15 @@ class PosAndSalesRepository @Inject constructor(
                     overridePricePerUnit = it.overridePricePerUnit,
                     productVariantId = it.productVariantId,
                     unit = it.unit,
+                    priceTier = it.priceTier,
+                    discountPercent = it.discountPercent,
+                    discountAmount = it.discountAmount,
                 )
             },
             customerId = customerId,
             walkInCustomerName = walkInCustomerName?.takeIf { it.isNotBlank() },
             invoiceDiscount = invoiceDiscount,
+            invoiceDiscountPercent = invoiceDiscountPercent,
             invoiceType = "TaxInvoice",
             payments = payments.map { CheckoutPayment(paymentMode = it.paymentMode, amount = it.amount) },
             description = description?.takeIf { it.isNotBlank() },

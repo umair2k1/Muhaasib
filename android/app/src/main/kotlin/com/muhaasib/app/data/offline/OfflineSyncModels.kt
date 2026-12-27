@@ -20,6 +20,9 @@ data class OfflineCheckoutLinePayload(
     @Contextual val enteredQty: BigDecimal? = null,
     val enteredUnit: String? = null,
     @Contextual val unitPrice: BigDecimal? = null,
+    val priceTier: String? = null,
+    @Contextual val discountPercent: BigDecimal? = null,
+    @Contextual val discountAmount: BigDecimal? = null,
 )
 
 @Serializable
@@ -31,6 +34,7 @@ data class OfflineCheckoutPayload(
     val customerId: String? = null,
     val walkInCustomerName: String? = null,
     @Contextual val invoiceDiscount: BigDecimal = BigDecimal.ZERO,
+    @Contextual val invoiceDiscountPercent: BigDecimal? = null,
     val invoiceType: String = "TaxInvoice",
     val payments: List<OfflinePaymentLinePayload>,
     val description: String? = null,

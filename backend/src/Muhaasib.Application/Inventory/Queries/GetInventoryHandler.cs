@@ -34,6 +34,8 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                         bi.CostPrice,
                         bi.SellPriceOverride,
                         ProductSellPrice = p.SellPrice,
+                        ProductMrp = p.Mrp,
+                        ProductExchangePrice = p.ExchangePrice,
                         p.GstRate,
                         p.HsnCode,
                         bi.LowStockThreshold,
@@ -45,7 +47,9 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                         VariantUnit = pv != null ? pv.UnitOfMeasure : null,
                         VariantAllowDecimal = pv != null ? pv.AllowDecimalQty : null,
                         VariantSecondaryUnit = pv != null ? pv.SecondaryUnitOfMeasure : null,
-                        VariantSecondaryFactor = pv != null ? pv.SecondaryToBaseFactor : null
+                        VariantSecondaryFactor = pv != null ? pv.SecondaryToBaseFactor : null,
+                        VariantMrp = pv != null ? pv.Mrp : null,
+                        VariantExchangePrice = pv != null ? pv.ExchangePrice : null
                     };
 
         if (request.BranchIds != null && request.BranchIds.Length > 0)
@@ -134,7 +138,9 @@ public class GetInventoryHandler : IRequestHandler<GetInventoryQuery, PagedResul
                 uom.BaseUnit,
                 uom.AllowDecimalQty,
                 uom.SecondaryUnit,
-                uom.SecondaryToBaseFactor);
+                uom.SecondaryToBaseFactor,
+                x.VariantMrp ?? x.ProductMrp,
+                x.VariantExchangePrice ?? x.ProductExchangePrice);
         }).ToList();
 
         return new PagedResult<InventoryLineDto>(items, totalCount, page, pageSize);

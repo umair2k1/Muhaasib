@@ -41,13 +41,19 @@ public class UpdateProductVariantHandler : IRequestHandler<UpdateProductVariantC
 
         if (request.SellPrice.HasValue || request.PurchasePrice.HasValue
             || request.WholesalePrice.HasValue || request.MinimumSellingPrice.HasValue
-            || request.ClearWholesalePrice || request.ClearMinimumSellingPrice)
+            || request.ClearWholesalePrice || request.ClearMinimumSellingPrice
+            || request.Mrp.HasValue || request.ExchangePrice.HasValue
+            || request.ClearMrp || request.ClearExchangePrice)
         {
             var isPriceChange = request.SellPrice.HasValue
                 || request.WholesalePrice.HasValue
                 || request.MinimumSellingPrice.HasValue
                 || request.ClearWholesalePrice
-                || request.ClearMinimumSellingPrice;
+                || request.ClearMinimumSellingPrice
+                || request.Mrp.HasValue
+                || request.ExchangePrice.HasValue
+                || request.ClearMrp
+                || request.ClearExchangePrice;
 
             if (isPriceChange && !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct))
             {
@@ -62,12 +68,15 @@ public class UpdateProductVariantHandler : IRequestHandler<UpdateProductVariantC
             var newMsp = request.ClearMinimumSellingPrice
                 ? (decimal?)null
                 : (request.MinimumSellingPrice ?? variant.MinimumSellingPrice);
+            var newMrp = request.ClearMrp ? (decimal?)null : (request.Mrp ?? variant.Mrp);
+            var newExchange = request.ClearExchangePrice ? (decimal?)null : (request.ExchangePrice ?? variant.ExchangePrice);
 
             variant.UpdatePricingTiers(
                 request.SellPrice ?? variant.SellPrice,
                 newWholesale,
                 newMsp,
                 request.PurchasePrice ?? variant.PurchasePrice);
+            variant.SetMrpAndExchangePrice(newMrp, newExchange);
         }
 
         if (request.AttributeValues != null)

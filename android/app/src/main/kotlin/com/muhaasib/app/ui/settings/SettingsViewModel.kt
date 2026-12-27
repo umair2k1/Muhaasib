@@ -6,6 +6,7 @@ import com.muhaasib.app.api.generated.models.BranchDto
 import com.muhaasib.app.api.generated.models.DeviceDto
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
+import com.muhaasib.app.core.network.BarcodeSettingsPayload
 import com.muhaasib.app.core.network.ShopProfilePayload
 import com.muhaasib.app.core.printing.PrinterConfig
 import com.muhaasib.app.core.printing.PrinterPreferences
@@ -33,6 +34,8 @@ data class SettingsUiState(
     val branches: List<BranchEntity> = emptyList(),
     val managedBranches: List<BranchDto> = emptyList(),
     val shopProfile: ShopProfilePayload? = null,
+    val barcodeSettings: BarcodeSettingsPayload = BarcodeSettingsPayload(),
+    val isSavingBarcodeSettings: Boolean = false,
     val isLoadingShopProfile: Boolean = false,
     val isSavingSettings: Boolean = false,
     val settingsActionSuccessSeq: Long = 0L,
@@ -70,6 +73,8 @@ class SettingsViewModel @Inject constructor(
         val isLoadingDevices: Boolean = false,
         val managedBranches: List<BranchDto> = emptyList(),
         val shopProfile: ShopProfilePayload? = null,
+        val barcodeSettings: BarcodeSettingsPayload = BarcodeSettingsPayload(),
+        val isSavingBarcodeSettings: Boolean = false,
         val isLoadingShopProfile: Boolean = false,
         val isSavingSettings: Boolean = false,
         val settingsActionSuccessSeq: Long = 0L,
@@ -87,6 +92,8 @@ class SettingsViewModel @Inject constructor(
             branches = branches,
             managedBranches = local.managedBranches,
             shopProfile = local.shopProfile,
+            barcodeSettings = local.barcodeSettings,
+            isSavingBarcodeSettings = local.isSavingBarcodeSettings,
             isLoadingShopProfile = local.isLoadingShopProfile,
             isSavingSettings = local.isSavingSettings,
             settingsActionSuccessSeq = local.settingsActionSuccessSeq,
@@ -136,15 +143,55 @@ class SettingsViewModel @Inject constructor(
             localState.update { it.copy(isLoadingShopProfile = true) }
             val profileRes = businessSettingsRepository.getShopProfile()
             val branchesRes = businessSettingsRepository.listAllBranches()
+            val barcodeRes = businessSettingsRepository.getBarcodeSettings()
             localState.update { current ->
                 current.copy(
                     isLoadingShopProfile = false,
                     shopProfile = (profileRes as? AppResult.Success)?.value ?: current.shopProfile,
                     managedBranches = (branchesRes as? AppResult.Success)?.value ?: current.managedBranches,
+                    barcodeSettings = (barcodeRes as? AppResult.Success)?.value ?: current.barcodeSettings,
                     error = (profileRes as? AppResult.Failure)?.error
                         ?: (branchesRes as? AppResult.Failure)?.error
+                        ?: (barcodeRes as? AppResult.Failure)?.error
                         ?: current.error,
                 )
+            }
+        }
+    }
+
+    fun setSmartConsumerLookupEnabled(enabled: Boolean) {
+        if (authRepository.session.value?.isOwner != true) {
+            localState.update {
+                it.copy(
+                    error = ApiError(
+                        code = "forbidden",
+                        message = "Only the business owner can update barcode lookup settings.",
+                    ),
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            localState.update { it.copy(isSavingBarcodeSettings = true, error = null) }
+            // Fetch latest server config first so unrelated barcode settings fields are preserved.
+            val current = when (val fetched = businessSettingsRepository.getBarcodeSettings()) {
+                is AppResult.Success -> fetched.value
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isSavingBarcodeSettings = false, error = fetched.error) }
+                    return@launch
+                }
+            }
+            val updated = current.copy(enableSmartConsumerLookup = enabled)
+            when (val res = businessSettingsRepository.updateBarcodeSettings(updated)) {
+                is AppResult.Success -> {
+                    localState.update {
+                        it.copy(isSavingBarcodeSettings = false, barcodeSettings = updated)
+                    }
+                    _messages.trySend("Barcode lookup settings saved.")
+                }
+                is AppResult.Failure -> {
+                    localState.update { it.copy(isSavingBarcodeSettings = false, error = res.error) }
+                }
             }
         }
     }

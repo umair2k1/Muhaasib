@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -14,7 +15,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -521,10 +524,14 @@ fun NewCustomerDialog(
         modifier = Modifier
             .padding(horizontal = 24.dp)
             .widthIn(max = 420.dp)
-            .fillMaxWidth(),
+            .fillMaxWidth()
+            .imePadding(),
         title = { Text(stringResource(R.string.customers_add_button)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -585,7 +592,7 @@ internal fun PosQuantityUnitDialog(
 
     val allowedUnits = remember(line.uom) { line.uom.allowedUnits }
     val allowDecimalKeyboard = line.uom.allowDecimalQty || selectedUnit != line.uom.baseUnit
-    val livePreview = remember(qtyText, selectedUnit, line.uom, line.unitPrice) {
+    val livePreview = remember(qtyText, selectedUnit, line.uom, line.activeUnitPrice) {
         QuantityUtils.parseAndConvertToBase(
             rawQty = qtyText,
             selectedUnit = selectedUnit,
@@ -595,13 +602,21 @@ internal fun PosQuantityUnitDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 440.dp)
+            .imePadding(),
         title = { Text(line.displayName) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Text(
                     text = stringResource(
                         R.string.pos_base_price_format,
-                        Formatters.currency(line.unitPrice),
+                        Formatters.currency(line.activeUnitPrice),
                         line.uom.baseUnit,
                     ),
                     style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
@@ -640,7 +655,7 @@ internal fun PosQuantityUnitDialog(
                 }
                 when (val preview = livePreview) {
                     is ParsedQuantityResult.Valid -> {
-                        val total = QuantityUtils.calculateLineTotal(preview.baseQty, line.unitPrice)
+                        val total = QuantityUtils.calculateLineTotal(preview.baseQty, line.activeUnitPrice)
                         val baseLabel = QuantityUtils.format(preview.baseQty, preview.baseUnit)
                         Text(
                             text = if (preview.enteredUnit != preview.baseUnit) {
@@ -671,6 +686,121 @@ internal fun PosQuantityUnitDialog(
                     if (err != null) {
                         errorMessage = err
                     }
+                },
+            ) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+@Composable
+internal fun PosLineDiscountDialog(
+    line: PosCartLine,
+    onDismiss: () -> Unit,
+    onConfirm: (DiscountInputMode, String) -> String?,
+) {
+    var mode by remember(line.lineKey) { mutableStateOf(line.discountMode) }
+    var text by remember(line.lineKey) { mutableStateOf(line.discountText) }
+    var errorMessage by remember(line.lineKey) { mutableStateOf<String?>(null) }
+
+    val parsed = text.trim().takeIf { it.isNotEmpty() }?.toBigDecimalOrNull()
+    val previewDiscount = when {
+        parsed == null || parsed < BigDecimal.ZERO -> BigDecimal.ZERO
+        mode == DiscountInputMode.AMOUNT -> parsed.min(line.lineGross)
+        else -> line.lineGross.multiply(parsed.min(BigDecimal(100)))
+            .divide(BigDecimal(100), 2, java.math.RoundingMode.HALF_UP)
+    }
+    val previewNet = line.lineGross.subtract(previewDiscount).max(BigDecimal.ZERO)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.92f)
+            .widthIn(max = 420.dp)
+            .imePadding(),
+        title = { Text(stringResource(R.string.pos_line_discount_title)) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "${line.displayName} · ${Formatters.currency(line.lineGross)}",
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = mode == DiscountInputMode.AMOUNT,
+                        onClick = {
+                            mode = DiscountInputMode.AMOUNT
+                            errorMessage = null
+                        },
+                        shape = MuhaasibShapeTokens.Pill,
+                        label = { Text(stringResource(R.string.pos_discount_mode_amount)) },
+                    )
+                    FilterChip(
+                        selected = mode == DiscountInputMode.PERCENT,
+                        onClick = {
+                            mode = DiscountInputMode.PERCENT
+                            errorMessage = null
+                        },
+                        shape = MuhaasibShapeTokens.Pill,
+                        label = { Text(stringResource(R.string.pos_discount_mode_percent)) },
+                    )
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = {
+                        text = it
+                        errorMessage = null
+                    },
+                    label = {
+                        Text(
+                            stringResource(
+                                if (mode == DiscountInputMode.PERCENT) {
+                                    R.string.pos_discount_percent_label
+                                } else {
+                                    R.string.pos_discount_label
+                                },
+                            ),
+                        )
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    isError = errorMessage != null,
+                    supportingText = errorMessage?.let { msg -> { Text(msg) } },
+                    textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (previewDiscount > BigDecimal.ZERO) {
+                    Text(
+                        text = stringResource(
+                            R.string.pos_discount_preview_format,
+                            Formatters.currency(previewDiscount),
+                            Formatters.currency(previewNet),
+                        ),
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                shape = MuhaasibShapeTokens.Pill,
+                onClick = {
+                    val err = onConfirm(mode, text)
+                    if (err != null) errorMessage = err
                 },
             ) {
                 Text(stringResource(R.string.action_save))

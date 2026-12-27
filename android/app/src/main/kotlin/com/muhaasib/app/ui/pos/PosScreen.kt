@@ -10,6 +10,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -112,6 +113,9 @@ fun PosScreen(
     onSelectCustomer: (CustomerCacheEntity?) -> Unit,
     onCreateQuickCustomer: (String, String?) -> Unit,
     onDiscountChanged: (String) -> Unit,
+    onDiscountModeChanged: (DiscountInputMode) -> Unit = {},
+    onToggleLineExchangePrice: (String) -> Unit = {},
+    onSetLineDiscount: (String, DiscountInputMode, String) -> String? = { _, _, _ -> null },
     onPaymentModeSelected: (String) -> Unit,
     onAmountPaidChanged: (String) -> Unit,
     onPaymentReferenceChanged: (String) -> Unit = {},
@@ -134,6 +138,7 @@ fun PosScreen(
     var showNewCustomerDialog by remember { mutableStateOf(false) }
     var showScannerDialog by remember { mutableStateOf(false) }
     var editingQtyLine by remember { mutableStateOf<PosCartLine?>(null) }
+    var editingDiscountLine by remember { mutableStateOf<PosCartLine?>(null) }
     var billDetailsExpanded by rememberSaveable { mutableStateOf(false) }
     var hadCartItems by rememberSaveable { mutableStateOf(state.cart.isNotEmpty()) }
 
@@ -176,7 +181,9 @@ fun PosScreen(
     val activeBranch = state.activeBranch
     val canBillOnBranch = activeBranch?.maintainsCashBalance == true
 
-    Column(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val maxDockHeight = (maxHeight * 0.72f).coerceAtLeast(180.dp)
+    Column(modifier = Modifier.fillMaxSize()) {
         // Top search & lightweight status area
         Column(
             modifier = Modifier
@@ -326,6 +333,8 @@ fun PosScreen(
                             stockQty = item.stockQty ?: BigDecimal.ZERO,
                             unit = item.unitOfMeasure?.takeIf { it.isNotBlank() } ?: QuantityUtils.DEFAULT_UNIT,
                             price = item.sellPrice,
+                            mrp = item.mrp,
+                            exchangePrice = item.exchangePrice,
                             stockStatus = item.stockStatus,
                             inCartQty = cartQtyByProductId[item.productId],
                             enabled = !state.isSubmittingCheckout,
@@ -355,6 +364,8 @@ fun PosScreen(
                             stockQty = item.stockQty,
                             unit = item.unitOfMeasure,
                             price = item.effectiveSellPrice,
+                            mrp = item.mrp,
+                            exchangePrice = item.exchangePrice,
                             stockStatus = item.stockStatus,
                             inCartQty = cartQtyByProductId[item.productId],
                             enabled = !state.isSubmittingCheckout,
@@ -374,7 +385,9 @@ fun PosScreen(
             color = MaterialTheme.colorScheme.surfaceContainer,
             tonalElevation = 4.dp,
             shadowElevation = 6.dp,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = maxDockHeight),
         ) {
             Column(
                 modifier = Modifier
@@ -444,7 +457,6 @@ fun PosScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 310.dp)
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -499,10 +511,51 @@ fun PosScreen(
                                         onUpdateQty(line.lineKey, 1)
                                     },
                                     onEditQty = { editingQtyLine = line },
+                                    onToggleExchange = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleLineExchangePrice(line.lineKey)
+                                    },
+                                    onEditDiscount = { editingDiscountLine = line },
                                 )
                             }
 
                             HorizontalDivider()
+
+                            // Bill-level discount mode toggle (₹ | %)
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                FilterChip(
+                                    selected = state.invoiceDiscountMode == DiscountInputMode.AMOUNT,
+                                    enabled = !state.isSubmittingCheckout,
+                                    shape = MuhaasibShapeTokens.Pill,
+                                    onClick = { onDiscountModeChanged(DiscountInputMode.AMOUNT) },
+                                    label = { Text(stringResource(R.string.pos_discount_mode_amount)) },
+                                )
+                                FilterChip(
+                                    selected = state.invoiceDiscountMode == DiscountInputMode.PERCENT,
+                                    enabled = !state.isSubmittingCheckout,
+                                    shape = MuhaasibShapeTokens.Pill,
+                                    onClick = { onDiscountModeChanged(DiscountInputMode.PERCENT) },
+                                    label = { Text(stringResource(R.string.pos_discount_mode_percent)) },
+                                )
+                                if (state.discount > BigDecimal.ZERO) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.pos_discount_preview_format,
+                                            Formatters.currency(state.discount),
+                                            Formatters.currency(state.estimatedNetTotal),
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
 
                             // Equal-height single-line discount & paid-now inputs
                             Row(
@@ -515,7 +568,13 @@ fun PosScreen(
                                     enabled = !state.isSubmittingCheckout,
                                     label = {
                                         Text(
-                                            text = stringResource(R.string.pos_discount_label),
+                                            text = stringResource(
+                                                if (state.invoiceDiscountMode == DiscountInputMode.PERCENT) {
+                                                    R.string.pos_discount_percent_label
+                                                } else {
+                                                    R.string.pos_discount_label
+                                                },
+                                            ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -750,6 +809,7 @@ fun PosScreen(
             }
         }
     }
+    }
 
     editingQtyLine?.let { target ->
         PosQuantityUnitDialog(
@@ -759,6 +819,20 @@ fun PosScreen(
                 val error = onSetLineQtyAndUnit(target.lineKey, rawQty, selectedUnit)
                 if (error == null) {
                     editingQtyLine = null
+                }
+                error
+            },
+        )
+    }
+
+    editingDiscountLine?.let { target ->
+        PosLineDiscountDialog(
+            line = target,
+            onDismiss = { editingDiscountLine = null },
+            onConfirm = { mode, text ->
+                val error = onSetLineDiscount(target.lineKey, mode, text)
+                if (error == null) {
+                    editingDiscountLine = null
                 }
                 error
             },
@@ -842,6 +916,8 @@ private fun PosCatalogueItemCard(
     stockQty: BigDecimal,
     unit: String,
     price: BigDecimal?,
+    mrp: BigDecimal? = null,
+    exchangePrice: BigDecimal? = null,
     stockStatus: String? = null,
     inCartQty: BigDecimal? = null,
     enabled: Boolean,
@@ -915,6 +991,22 @@ private fun PosCatalogueItemCard(
                     amount = price,
                     style = MaterialTheme.typography.titleMedium,
                 )
+                if (mrp != null && mrp > BigDecimal.ZERO) {
+                    Text(
+                        text = stringResource(R.string.pos_mrp_badge, Formatters.currency(mrp)),
+                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                if (exchangePrice != null) {
+                    Text(
+                        text = stringResource(R.string.pos_exchange_price_label, Formatters.currency(exchangePrice)),
+                        style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                    )
+                }
                 if (safeInCartQty != null) {
                     StatusPill(
                         text = stringResource(R.string.pos_in_cart_badge, QuantityUtils.format(safeInCartQty, unit)),
@@ -933,6 +1025,8 @@ private fun PosCartLineRow(
     onDecrease: () -> Unit,
     onIncrease: () -> Unit,
     onEditQty: () -> Unit,
+    onToggleExchange: () -> Unit = {},
+    onEditDiscount: () -> Unit = {},
 ) {
     val decDesc = stringResource(R.string.pos_decrease_qty_desc, line.displayName)
     val incDesc = stringResource(R.string.pos_increase_qty_desc, line.displayName)
@@ -943,60 +1037,108 @@ private fun PosCartLineRow(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = line.displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val unitPriceLabel = "${Formatters.currency(line.unitPrice)}/${line.uom.baseUnit}"
-                val qtySummary = if (line.selectedUnit != line.uom.baseUnit) {
-                    "${line.formattedEnteredQty} (${line.formattedBaseQty})"
-                } else {
-                    line.formattedEnteredQty
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = line.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val unitPriceLabel = "${Formatters.currency(line.activeUnitPrice)}/${line.uom.baseUnit}"
+                    val qtySummary = if (line.selectedUnit != line.uom.baseUnit) {
+                        "${line.formattedEnteredQty} (${line.formattedBaseQty})"
+                    } else {
+                        line.formattedEnteredQty
+                    }
+                    Text(
+                        text = "$unitPriceLabel × $qtySummary = ${Formatters.currency(line.lineTotal)}",
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Text(
-                    text = "$unitPriceLabel × $qtySummary = ${Formatters.currency(line.lineTotal)}",
-                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onDecrease,
+                        enabled = enabled,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = decDesc)
+                    }
+                    Text(
+                        text = line.formattedEnteredQty,
+                        style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(enabled = enabled, role = Role.Button, onClick = onEditQty)
+                            .semantics { contentDescription = editDesc }
+                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                    )
+                    IconButton(
+                        onClick = onIncrease,
+                        enabled = enabled,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = incDesc)
+                    }
+                }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onDecrease,
-                    enabled = enabled,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.Default.Remove, contentDescription = decDesc)
+            Row(
+                modifier = Modifier.padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (line.exchangePrice != null) {
+                    FilterChip(
+                        selected = line.useExchangePrice,
+                        enabled = enabled,
+                        shape = MuhaasibShapeTokens.Pill,
+                        onClick = onToggleExchange,
+                        label = {
+                            Text(
+                                text = stringResource(R.string.pos_with_exchange_chip),
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                            )
+                        },
+                    )
                 }
-                Text(
-                    text = line.formattedEnteredQty,
-                    style = MaterialTheme.typography.titleSmall.withTabularNumerals(),
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(enabled = enabled, role = Role.Button, onClick = onEditQty)
-                        .semantics { contentDescription = editDesc }
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                FilterChip(
+                    selected = line.lineDiscountAmount > BigDecimal.ZERO,
+                    enabled = enabled,
+                    shape = MuhaasibShapeTokens.Pill,
+                    onClick = onEditDiscount,
+                    label = {
+                        Text(
+                            text = if (line.lineDiscountAmount > BigDecimal.ZERO) {
+                                val applied = if (line.discountMode == DiscountInputMode.PERCENT) {
+                                    "${line.discountText.trim()}%"
+                                } else {
+                                    Formatters.currency(line.lineDiscountAmount)
+                                }
+                                stringResource(R.string.pos_line_discount_applied, applied)
+                            } else {
+                                stringResource(R.string.pos_line_discount_chip)
+                            },
+                            style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                            maxLines = 1,
+                        )
+                    },
                 )
-                IconButton(
-                    onClick = onIncrease,
-                    enabled = enabled,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = incDesc)
-                }
             }
         }
     }

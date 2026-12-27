@@ -16,7 +16,9 @@ public record AddProductVariantCommand(
     string? UnitOfMeasure = null,
     bool? AllowDecimalQty = null,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null) : IRequest<Guid>, IRequiresPermission
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null) : IRequest<Guid>, IRequiresPermission
 {
     public string RequiredPermission => "inventory:manage";
 }

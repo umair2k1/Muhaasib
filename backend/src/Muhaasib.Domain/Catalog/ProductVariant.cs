@@ -11,6 +11,8 @@ public class ProductVariant
     public string Sku { get; private set; } = default!;
     public string Name { get; private set; } = default!;
     public decimal SellPrice { get; private set; }
+    public decimal? Mrp { get; private set; }
+    public decimal? ExchangePrice { get; private set; }
     public decimal? WholesalePrice { get; private set; }
     public decimal? MinimumSellingPrice { get; private set; }
     public decimal? SavingsSpecialPrice { get; private set; }
@@ -42,12 +44,16 @@ public class ProductVariant
         string? unitOfMeasure = null,
         bool? allowDecimalQty = null,
         string? secondaryUnitOfMeasure = null,
-        decimal? secondaryToBaseFactor = null)
+        decimal? secondaryToBaseFactor = null,
+        decimal? mrp = null,
+        decimal? exchangePrice = null)
     {
         var validSku = ValidateSku(sku);
         var validName = ValidateName(name);
         if (sellPrice < 0)
             throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
+        Product.ValidateOptionalPrice(mrp, "invalid_mrp", "MRP");
+        Product.ValidateOptionalPrice(exchangePrice, "invalid_exchange_price", "Exchange price");
         if (wholesalePrice is < 0)
             throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
         if (minimumSellingPrice is < 0)
@@ -72,6 +78,8 @@ public class ProductVariant
             Sku = validSku,
             Name = validName,
             SellPrice = sellPrice,
+            Mrp = mrp,
+            ExchangePrice = exchangePrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
             PurchasePrice = purchasePrice,
@@ -115,6 +123,14 @@ public class ProductVariant
         WholesalePrice = wholesalePrice;
         MinimumSellingPrice = minimumSellingPrice;
         PurchasePrice = purchasePrice;
+    }
+
+    public void SetMrpAndExchangePrice(decimal? mrp, decimal? exchangePrice)
+    {
+        Product.ValidateOptionalPrice(mrp, "invalid_mrp", "MRP");
+        Product.ValidateOptionalPrice(exchangePrice, "invalid_exchange_price", "Exchange price");
+        Mrp = mrp;
+        ExchangePrice = exchangePrice;
     }
 
     public void SetSavingsSpecialPrice(decimal? specialPrice)
@@ -250,10 +266,14 @@ public class ProductVariant
         string? unitOfMeasure = null,
         bool? allowDecimalQty = null,
         string? secondaryUnitOfMeasure = null,
-        decimal? secondaryToBaseFactor = null)
+        decimal? secondaryToBaseFactor = null,
+        decimal? mrp = null,
+        decimal? exchangePrice = null)
     {
         if (sellPrice < 0)
             throw new DomainValidationException("invalid_sell_price", "Sell price cannot be negative.");
+        Product.ValidateOptionalPrice(mrp, "invalid_mrp", "MRP");
+        Product.ValidateOptionalPrice(exchangePrice, "invalid_exchange_price", "Exchange price");
         if (wholesalePrice is < 0)
             throw new DomainValidationException("invalid_wholesale_price", "Wholesale price cannot be negative.");
         if (minimumSellingPrice is < 0)
@@ -270,6 +290,8 @@ public class ProductVariant
             Sku = sku,
             Name = name,
             SellPrice = sellPrice,
+            Mrp = mrp,
+            ExchangePrice = exchangePrice,
             WholesalePrice = wholesalePrice,
             MinimumSellingPrice = minimumSellingPrice,
             SavingsSpecialPrice = validatedSpecialPrice,

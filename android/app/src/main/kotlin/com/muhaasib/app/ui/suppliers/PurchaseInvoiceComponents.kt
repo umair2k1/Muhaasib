@@ -1,9 +1,17 @@
 package com.muhaasib.app.ui.suppliers
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,9 +31,16 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.LocalShipping
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.ui.platform.LocalContext
+import com.muhaasib.app.api.generated.models.HsnReferenceItem
+import com.muhaasib.app.ui.components.BarcodeScannerDialog
+import com.muhaasib.app.ui.components.HardwareScannerBroadcastEffect
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,6 +94,7 @@ import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.rememberActiveLocale
 import com.muhaasib.app.ui.components.rememberGuardedModalSheetState
+import com.muhaasib.app.ui.components.MuhaasibSheetDefaults
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
@@ -301,6 +317,14 @@ internal fun PurchaseInvoiceFormDialog(
     onRemoveLine: (String) -> Unit,
     onUpdateLine: (String, (PurchaseInvoiceLineDraft) -> PurchaseInvoiceLineDraft) -> Unit,
     onSelectProductForLine: (String, PickerProductItem) -> Unit,
+    onStartNewProductForLine: (String, String) -> Unit = { _, _ -> },
+    onPurchaseBarcodeScanned: (String) -> Unit = {},
+    isLookingUpBarcode: Boolean = false,
+    hsnQuery: String = "",
+    hsnResults: List<HsnReferenceItem> = emptyList(),
+    isSearchingHsn: Boolean = false,
+    onSearchHsn: (String) -> Unit = {},
+    onScanBoxLabel: (String) -> Unit = {},
     onPickAttachment: () -> Unit,
     onCaptureAttachment: () -> Unit,
     onRequestApproval: () -> Unit,
@@ -310,6 +334,13 @@ internal fun PurchaseInvoiceFormDialog(
 ) {
     var supplierExpanded by remember { mutableStateOf(false) }
     var activePickerLineId by remember { mutableStateOf<String?>(null) }
+    var activeHsnLineId by remember { mutableStateOf<String?>(null) }
+    var showBarcodeScanner by remember { mutableStateOf(false) }
+    var keepScanning by remember { mutableStateOf(false) }
+
+    HardwareScannerBroadcastEffect(enabled = !draft.isSubmitting && !draft.isRequestingApproval && !draft.hasUnresolvedAttempt) { scanned ->
+        onPurchaseBarcodeScanned(scanned)
+    }
 
     val preview = draft.preview
     val amountPaidVal = draft.amountPaidText.trim().toBigDecimalOrNull() ?: BigDecimal.ZERO
@@ -326,6 +357,7 @@ internal fun PurchaseInvoiceFormDialog(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -515,20 +547,76 @@ internal fun PurchaseInvoiceFormDialog(
                             onPickerQueryChanged("")
                             activePickerLineId = line.localId
                         },
+                        onToggleNewProduct = { isNew ->
+                            if (isNew) {
+                                onStartNewProductForLine(line.localId, "")
+                            } else {
+                                onUpdateLine(line.localId) {
+                                    it.copy(
+                                        isNewProduct = false,
+                                        lookupSource = null,
+                                        lookupVerified = null,
+                                        lookupManufacturer = null,
+                                        hsnSuggested = false,
+                                        lookupNote = null,
+                                    )
+                                }
+                            }
+                        },
+                        onOpenHsnPicker = {
+                            onSearchHsn(line.hsnCode.ifBlank { line.newProductName })
+                            activeHsnLineId = line.localId
+                        },
+                        onScanBoxLabel = { onScanBoxLabel(line.localId) },
                         onRemove = { onRemoveLine(line.localId) },
                         onUpdate = { transform -> onUpdateLine(line.localId, transform) },
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onAddLine,
-                    enabled = inputsEnabled,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(stringResource(R.string.suppliers_add_line))
+                if (isLookingUpBarcode) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        MuhaasibLoadingIndicator(size = 18.dp)
+                        Text(
+                            text = stringResource(R.string.suppliers_scan_barcode),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = onAddLine,
+                        enabled = inputsEnabled,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.suppliers_add_line), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { showBarcodeScanner = true },
+                        enabled = inputsEnabled && !isLookingUpBarcode,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.suppliers_scan_barcode), maxLines = 1)
+                    }
+                }
+                FilterChip(
+                    selected = keepScanning,
+                    enabled = inputsEnabled,
+                    onClick = { keepScanning = !keepScanning },
+                    label = { Text(stringResource(R.string.suppliers_scan_continuous)) },
+                )
 
                 HorizontalDivider()
                 Text(stringResource(R.string.suppliers_landed_cost_heading), style = MaterialTheme.typography.labelLarge)
@@ -756,11 +844,46 @@ internal fun PurchaseInvoiceFormDialog(
                 onSelectProductForLine(lineId, item)
                 activePickerLineId = null
             },
+            onCreateNewProduct = { name ->
+                onStartNewProductForLine(lineId, name)
+                activePickerLineId = null
+            },
             onDismiss = { activePickerLineId = null },
+        )
+    }
+
+    activeHsnLineId?.let { lineId ->
+        HsnPickerDialog(
+            query = hsnQuery,
+            results = hsnResults,
+            isSearching = isSearchingHsn,
+            onQueryChanged = onSearchHsn,
+            onSelect = { item ->
+                onUpdateLine(lineId) { line ->
+                    line.copy(
+                        hsnCode = item.hsnCode.orEmpty(),
+                        gstRateText = item.defaultGstRate?.stripTrailingZeros()?.toPlainString() ?: line.gstRateText,
+                        hsnSuggested = false,
+                    )
+                }
+                activeHsnLineId = null
+            },
+            onDismiss = { activeHsnLineId = null },
+        )
+    }
+
+    if (showBarcodeScanner) {
+        BarcodeScannerDialog(
+            onBarcodeDetected = { code ->
+                if (!keepScanning) showBarcodeScanner = false
+                onPurchaseBarcodeScanned(code)
+            },
+            onDismiss = { showBarcodeScanner = false },
         )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PurchaseInvoiceLineCard(
     index: Int,
@@ -769,9 +892,13 @@ private fun PurchaseInvoiceLineCard(
     enabled: Boolean,
     canRemove: Boolean,
     onOpenPicker: () -> Unit,
+    onToggleNewProduct: (Boolean) -> Unit,
+    onOpenHsnPicker: () -> Unit,
+    onScanBoxLabel: () -> Unit,
     onRemove: () -> Unit,
     onUpdate: ((PurchaseInvoiceLineDraft) -> PurchaseInvoiceLineDraft) -> Unit,
 ) {
+    val context = LocalContext.current
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainer,
@@ -788,28 +915,163 @@ private fun PurchaseInvoiceLineCard(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                if (canRemove) {
-                    IconButton(onClick = onRemove, enabled = enabled) {
-                        Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = line.isNewProduct,
+                        enabled = enabled,
+                        onClick = { onToggleNewProduct(!line.isNewProduct) },
+                        label = { Text(stringResource(R.string.suppliers_new_product_toggle)) },
+                    )
+                    if (canRemove) {
+                        IconButton(onClick = onRemove, enabled = enabled) {
+                            Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.action_delete))
+                        }
                     }
                 }
             }
 
-            OutlinedButton(
-                onClick = onOpenPicker,
-                enabled = enabled,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = if (line.productName.isNotBlank()) {
-                        if (!line.variantName.isNullOrBlank()) "${line.productName} (${line.variantName})" else line.productName
-                    } else {
-                        stringResource(R.string.suppliers_pick_product)
-                    },
-                    modifier = Modifier.weight(1f),
+            if (line.isNewProduct) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    StatusPill(
+                        text = stringResource(R.string.suppliers_auto_created_badge),
+                        tone = StatusTone.INFO,
+                    )
+                    line.lookupSource?.let { src ->
+                        val verifiedSuffix = when (line.lookupVerified) {
+                            true -> " ✓"
+                            false -> " (unverified)"
+                            null -> ""
+                        }
+                        StatusPill(
+                            text = stringResource(R.string.suppliers_lookup_source_badge, src) + verifiedSuffix,
+                            tone = if (line.lookupVerified == true) StatusTone.SUCCESS else StatusTone.WARNING,
+                        )
+                    }
+                }
+                if (line.lookupNote != null) {
+                    Text(
+                        text = if (line.lookupNote == "not_found") {
+                            stringResource(R.string.suppliers_barcode_not_found_note)
+                        } else {
+                            line.lookupNote
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedTextField(
+                    value = line.newProductName,
+                    onValueChange = { v -> onUpdate { it.copy(newProductName = v) } },
+                    label = { Text(stringResource(R.string.suppliers_new_product_name_label)) },
+                    singleLine = true,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = line.newProductCategory,
+                        onValueChange = { v -> onUpdate { it.copy(newProductCategory = v) } },
+                        label = { Text(stringResource(R.string.suppliers_new_product_category_label)) },
+                        singleLine = true,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = line.barcode,
+                        onValueChange = { v -> onUpdate { it.copy(barcode = v) } },
+                        label = { Text(stringResource(R.string.suppliers_new_product_barcode_label)) },
+                        singleLine = true,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = line.sellPriceText,
+                        onValueChange = { v -> onUpdate { it.copy(sellPriceText = v) } },
+                        label = { Text(stringResource(R.string.suppliers_new_product_sell_price_label)) },
+                        singleLine = true,
+                        enabled = enabled,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = line.mrpText,
+                        onValueChange = { v -> onUpdate { it.copy(mrpText = v) } },
+                        label = { Text(stringResource(R.string.suppliers_new_product_mrp_label)) },
+                        singleLine = true,
+                        enabled = enabled,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = line.exchangePriceText,
+                        onValueChange = { v -> onUpdate { it.copy(exchangePriceText = v) } },
+                        label = { Text(stringResource(R.string.suppliers_new_product_exchange_price_label)) },
+                        singleLine = true,
+                        enabled = enabled,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                val copiedToastTemplate = stringResource(
+                    R.string.suppliers_smart_consumer_copied,
+                    line.barcode.trim(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val code = line.barcode.trim()
+                            if (code.isNotEmpty()) {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("barcode", code))
+                                Toast.makeText(context, copiedToastTemplate, Toast.LENGTH_SHORT).show()
+                            }
+                            runCatching {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://smartconsumer.org.in"))
+                                context.startActivity(intent)
+                            }
+                        },
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.suppliers_open_smart_consumer), maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onScanBoxLabel,
+                        enabled = enabled,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.DocumentScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.suppliers_scan_box_label), maxLines = 1)
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onOpenPicker,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (line.productName.isNotBlank()) {
+                            if (!line.variantName.isNullOrBlank()) "${line.productName} (${line.variantName})" else line.productName
+                        } else {
+                            stringResource(R.string.suppliers_pick_product)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -853,11 +1115,21 @@ private fun PurchaseInvoiceLineCard(
                 )
                 OutlinedTextField(
                     value = line.hsnCode,
-                    onValueChange = { v -> onUpdate { it.copy(hsnCode = v) } },
+                    onValueChange = { v -> onUpdate { it.copy(hsnCode = v, hsnSuggested = false) } },
                     label = { Text(stringResource(R.string.suppliers_hsn_label)) },
+                    supportingText = if (line.hsnSuggested) {
+                        { Text(stringResource(R.string.suppliers_hsn_suggested_hint)) }
+                    } else {
+                        null
+                    },
+                    trailingIcon = {
+                        TextButton(onClick = onOpenHsnPicker, enabled = enabled) {
+                            Text(stringResource(R.string.suppliers_hsn_search_action))
+                        }
+                    },
                     singleLine = true,
                     enabled = enabled,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1.2f),
                 )
                 OutlinedTextField(
                     value = line.gstRateText,
@@ -920,6 +1192,7 @@ private fun ProductVariantPickerDialog(
     isSearching: Boolean,
     onQueryChanged: (String) -> Unit,
     onSelect: (PickerProductItem) -> Unit,
+    onCreateNewProduct: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberGuardedModalSheetState(isBusy = false)
@@ -928,6 +1201,7 @@ private fun ProductVariantPickerDialog(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -952,6 +1226,16 @@ private fun ProductVariantPickerDialog(
             )
             if (isSearching) {
                 MuhaasibLoadingIndicator(size = 24.dp)
+            }
+            if (query.trim().isNotEmpty()) {
+                OutlinedButton(
+                    onClick = { onCreateNewProduct(query.trim()) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.suppliers_create_new_product_named, query.trim()))
+                }
             }
             if (!isSearching && results.isEmpty()) {
                 Text(
@@ -1009,6 +1293,88 @@ private fun ProductVariantPickerDialog(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun HsnPickerDialog(
+    query: String,
+    results: List<HsnReferenceItem>,
+    isSearching: Boolean,
+    onQueryChanged: (String) -> Unit,
+    onSelect: (HsnReferenceItem) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberGuardedModalSheetState(isBusy = false)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = MuhaasibShapeTokens.BottomSheet,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.suppliers_hsn_picker_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChanged,
+                label = { Text(stringResource(R.string.suppliers_hsn_search_hint)) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                shape = MuhaasibShapeTokens.Pill,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (isSearching) {
+                MuhaasibLoadingIndicator(size = 24.dp)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                results.forEach { item ->
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable { onSelect(item) },
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            val gst = item.defaultGstRate?.stripTrailingZeros()?.toPlainString()
+                            Text(
+                                text = listOfNotNull(item.hsnCode, gst?.let { "GST $it%" }, item.source).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            item.description?.takeIf { it.isNotBlank() }?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun PurchaseInvoiceDetailDialog(
     invoice: PurchaseInvoiceDetailDto,
     attachments: List<DocumentAttachmentDto>,
@@ -1033,6 +1399,7 @@ internal fun PurchaseInvoiceDetailDialog(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier
@@ -1191,6 +1558,7 @@ internal fun ReclassifyPurchaseInvoiceDialog(
         sheetState = sheetState,
         shape = MuhaasibShapeTokens.BottomSheet,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { MuhaasibSheetDefaults.windowInsets() },
     ) {
         Column(
             modifier = Modifier

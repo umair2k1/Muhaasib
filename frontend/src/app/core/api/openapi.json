@@ -1560,6 +1560,90 @@
         }
       }
     },
+    "/api/catalog/barcode-lookup/{code}": {
+      "get": {
+        "tags": [
+          "CatalogLookup"
+        ],
+        "operationId": "CatalogLookup_LookupBarcode",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "x-position": 1
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BarcodeLookupResponseDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/catalog/hsn/search": {
+      "get": {
+        "tags": [
+          "CatalogLookup"
+        ],
+        "operationId": "CatalogLookup_SearchHsn",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "nullable": true
+            },
+            "x-position": 1
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 25
+            },
+            "x-position": 2
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HsnReferenceItem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/categories": {
       "get": {
         "tags": [
@@ -18021,6 +18105,143 @@
           }
         }
       },
+      "BarcodeLookupResponseDto": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "barcode": {
+            "type": "string"
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "matchedProductId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "matchedProductVariantId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "productName": {
+            "type": "string",
+            "nullable": true
+          },
+          "variantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "brand": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "subCategory": {
+            "type": "string",
+            "nullable": true
+          },
+          "manufacturer": {
+            "type": "string",
+            "nullable": true
+          },
+          "countryOfOrigin": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantityLabel": {
+            "type": "string",
+            "nullable": true
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "hsnSuggested": {
+            "type": "boolean"
+          },
+          "hsnSuggestionConfidence": {
+            "type": "string",
+            "nullable": true
+          },
+          "hsnSuggestionDescription": {
+            "type": "string",
+            "nullable": true
+          },
+          "isVerified": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "purchasePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "sellPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "unitOfMeasure": {
+            "type": "string",
+            "nullable": true
+          },
+          "cached": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "HsnReferenceItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "hsnCode": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "defaultGstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
       "CategoryDto": {
         "type": "object",
         "additionalProperties": false,
@@ -21064,7 +21285,8 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "stockQty": {
             "type": "number",
@@ -21117,6 +21339,16 @@
             "nullable": true
           },
           "secondaryToBaseFactor": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
             "type": "number",
             "format": "decimal",
             "nullable": true
@@ -24722,7 +24954,8 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "sellPrice": {
             "type": "number",
@@ -24770,6 +25003,16 @@
           },
           "isSerialized": {
             "type": "boolean"
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -24795,7 +25038,8 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "sellPrice": {
             "type": "number",
@@ -24834,6 +25078,16 @@
           },
           "format": {
             "type": "string"
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -24849,7 +25103,8 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "sellPrice": {
             "type": "number",
@@ -24903,6 +25158,16 @@
           },
           "isSerialized": {
             "type": "boolean"
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -25084,6 +25349,11 @@
             "type": "string",
             "nullable": true
           },
+          "invoiceDiscountPercent": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           },
@@ -25227,6 +25497,11 @@
           "placeOfSupplyStateCode": {
             "type": "string",
             "nullable": true
+          },
+          "invoiceDiscountPercent": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -25317,7 +25592,8 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "sellPrice": {
             "type": "number",
@@ -25404,6 +25680,16 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -25476,6 +25762,16 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -25487,7 +25783,8 @@
             "type": "string"
           },
           "category": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "sellPrice": {
             "type": "number",
@@ -25570,6 +25867,16 @@
             "format": "decimal",
             "nullable": true
           },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
           "requiredPermission": {
             "type": "string"
           }
@@ -25627,6 +25934,16 @@
             "nullable": true
           },
           "secondaryToBaseFactor": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
             "type": "number",
             "format": "decimal",
             "nullable": true
@@ -25740,6 +26057,25 @@
           },
           "clearSecondaryUnit": {
             "type": "boolean"
+          },
+          "clearCategory": {
+            "type": "boolean"
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "clearMrp": {
+            "type": "boolean"
+          },
+          "clearExchangePrice": {
+            "type": "boolean"
           }
         }
       },
@@ -25810,6 +26146,16 @@
             "nullable": true
           },
           "secondaryToBaseFactor": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
             "type": "number",
             "format": "decimal",
             "nullable": true
@@ -25891,6 +26237,22 @@
             "type": "boolean"
           },
           "clearSecondaryUnit": {
+            "type": "boolean"
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "clearMrp": {
+            "type": "boolean"
+          },
+          "clearExchangePrice": {
             "type": "boolean"
           }
         }
@@ -25980,6 +26342,16 @@
           },
           "hsnCode": {
             "type": "string",
+            "nullable": true
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
             "nullable": true
           }
         }
@@ -26144,7 +26516,8 @@
         "properties": {
           "productId": {
             "type": "string",
-            "format": "guid"
+            "format": "guid",
+            "nullable": true
           },
           "qty": {
             "type": "number",
@@ -26183,6 +26556,86 @@
           },
           "unit": {
             "type": "string",
+            "nullable": true
+          },
+          "newProduct": {
+            "nullable": true,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InlineNewProductInput"
+              }
+            ]
+          }
+        }
+      },
+      "InlineNewProductInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "categoryId": {
+            "type": "string",
+            "format": "guid",
+            "nullable": true
+          },
+          "sellPrice": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "mrp": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "wholesalePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "minimumSellingPrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "gstRate": {
+            "type": "number",
+            "format": "decimal"
+          },
+          "isTaxable": {
+            "type": "boolean"
+          },
+          "hsnCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "barcode": {
+            "type": "string",
+            "nullable": true
+          },
+          "unitOfMeasure": {
+            "type": "string",
+            "nullable": true
+          },
+          "allowDecimalQty": {
+            "type": "boolean"
+          },
+          "isSerialized": {
+            "type": "boolean"
+          },
+          "warrantyMonths": {
+            "type": "integer",
+            "format": "int32",
             "nullable": true
           }
         }

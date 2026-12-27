@@ -39,6 +39,8 @@ data class ProductCacheEntity(
     val allowDecimalQty: Boolean = false,
     val secondaryUnitOfMeasure: String? = null,
     val secondaryToBaseFactor: BigDecimal? = null,
+    val mrp: BigDecimal? = null,
+    val exchangePrice: BigDecimal? = null,
 )
 
 @Entity(
@@ -62,6 +64,8 @@ data class InventoryCacheEntity(
     val allowDecimalQty: Boolean = false,
     val secondaryUnitOfMeasure: String? = null,
     val secondaryToBaseFactor: BigDecimal? = null,
+    val mrp: BigDecimal? = null,
+    val exchangePrice: BigDecimal? = null,
 )
 
 @Entity(
@@ -232,6 +236,8 @@ data class BarcodeCacheEntity(
     val allowDecimalQty: Boolean = false,
     val secondaryUnitOfMeasure: String? = null,
     val secondaryToBaseFactor: BigDecimal? = null,
+    val mrp: BigDecimal? = null,
+    val exchangePrice: BigDecimal? = null,
 )
 
 @Entity(

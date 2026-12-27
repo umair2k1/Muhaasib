@@ -359,7 +359,7 @@ public class GetMonthlySalesReportHandler : IRequestHandler<GetMonthlySalesRepor
         // 7. Category breakdown (matching GetDailySalesReportHandler: all catalog + sold categories, with invoice discounts applied).
         var catalogCategories = await _db.Set<Product>()
             .AsNoTracking()
-            .Select(p => p.Category)
+            .Select(p => p.Category ?? "Uncategorized")
             .Distinct()
             .ToListAsync(ct);
 

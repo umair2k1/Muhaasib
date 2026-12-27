@@ -11,6 +11,8 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
         builder.ToTable("products", t =>
         {
             t.HasCheckConstraint("ck_products_serialized_no_decimal", "NOT (is_serialized AND allow_decimal_qty)");
+            t.HasCheckConstraint("ck_products_mrp_non_negative", "mrp IS NULL OR mrp >= 0");
+            t.HasCheckConstraint("ck_products_exchange_price_non_negative", "exchange_price IS NULL OR exchange_price >= 0");
             t.HasCheckConstraint(
                 "ck_products_unit_of_measure",
                 "unit_of_measure IN ('pcs','kg','g','L','ml','m','cm','box','pack','bag')");
@@ -37,13 +39,20 @@ public class ProductConfiguration : IEntityTypeConfiguration<Product>
 
         builder.Property(p => p.Category)
             .HasColumnName("category")
-            .HasMaxLength(100)
-            .IsRequired();
+            .HasMaxLength(100);
 
         builder.Property(p => p.SellPrice)
             .HasColumnName("sell_price")
             .HasPrecision(18, 2)
             .IsRequired();
+
+        builder.Property(p => p.Mrp)
+            .HasColumnName("mrp")
+            .HasPrecision(18, 2);
+
+        builder.Property(p => p.ExchangePrice)
+            .HasColumnName("exchange_price")
+            .HasPrecision(18, 2);
 
         builder.Property(p => p.WholesalePrice)
             .HasColumnName("wholesale_price")

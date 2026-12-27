@@ -6,6 +6,7 @@ import com.muhaasib.app.api.generated.models.UpdateBranchBody
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.ApiProblemParser
 import com.muhaasib.app.core.network.AppResult
+import com.muhaasib.app.core.network.BarcodeSettingsPayload
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.ShopProfilePayload
@@ -104,8 +105,79 @@ class BusinessSettingsRepository @Inject constructor(
         }
     }
 
+    suspend fun getBarcodeSettings(): AppResult<BarcodeSettingsPayload> = withContext(ioDispatcher) {
+        val response = try {
+            apiProvider.settingsApi().settingsGetSetting(key = BARCODE_SETTINGS_KEY)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            return@withContext AppResult.Failure(ApiProblemParser.fromException(t))
+        }
+
+        if (response.isSuccessful) {
+            if (response.code() == 204) {
+                return@withContext AppResult.Success(BarcodeSettingsPayload())
+            }
+            val raw = response.body()?.use { it.string() }.orEmpty()
+            if (raw.isBlank()) {
+                return@withContext AppResult.Success(BarcodeSettingsPayload())
+            }
+            return@withContext runCatching {
+                MuhaasibJson.instance.decodeFromString(BarcodeSettingsPayload.serializer(), raw)
+            }.fold(
+                onSuccess = { AppResult.Success(it) },
+                onFailure = { ex ->
+                    val rawReq = response.raw().request
+                    AppResult.Failure(
+                        ApiError(
+                            code = "invalid_response",
+                            message = "Unable to parse barcode settings response.",
+                            httpStatus = response.code(),
+                            correlationId = response.headers()["X-Correlation-ID"],
+                            traceId = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+                            requestMethod = rawReq.method,
+                            requestPath = rawReq.url.encodedPath,
+                            exceptionSummary = ex.message,
+                            occurredAtUtc = java.time.Instant.now().toString(),
+                        ),
+                    )
+                },
+            )
+        }
+
+        if (response.code() == 404) {
+            return@withContext AppResult.Success(BarcodeSettingsPayload())
+        }
+
+        val rawReq = response.raw().request
+        val parsed = ApiProblemParser.parseHttpError(
+            statusCode = response.code(),
+            rawBody = response.errorBody()?.string(),
+            correlationIdHeader = response.headers()["X-Correlation-ID"],
+            traceIdHeader = response.headers()["X-Trace-ID"] ?: response.headers()["traceparent"],
+            requestMethod = rawReq.method,
+            requestPath = rawReq.url.encodedPath,
+        )
+        if (parsed.code == "not_found") {
+            AppResult.Success(BarcodeSettingsPayload())
+        } else {
+            AppResult.Failure(parsed)
+        }
+    }
+
+    suspend fun updateBarcodeSettings(payload: BarcodeSettingsPayload): AppResult<Unit> = withContext(ioDispatcher) {
+        val body = MuhaasibJson.instance.encodeToJsonElement(BarcodeSettingsPayload.serializer(), payload)
+        safeVoidApiCall {
+            apiProvider.settingsApi().settingsPatchSetting(
+                key = BARCODE_SETTINGS_KEY,
+                body = body,
+            )
+        }
+    }
+
     companion object {
         const val SHOP_PROFILE_KEY = "shop_profile"
+        const val BARCODE_SETTINGS_KEY = "barcode_settings"
     }
 
     suspend fun listAllBranches(): AppResult<List<BranchDto>> = withContext(ioDispatcher) {
