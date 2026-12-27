@@ -16,8 +16,9 @@ on:
 permissions:
   contents: write
 
+# Single channel-wide group so main and tag runs never interleave uploads to android-latest.
 concurrency:
-  group: android-release-${{ github.ref }}
+  group: android-release-channel
   cancel-in-progress: false
 
 jobs:
@@ -72,6 +73,7 @@ jobs:
           run_number = int(os.environ["RUN_NUMBER"])
           # Offset above 1000 so CI releases always supersede default local dev versionCode=1.
           version_code = 1000 + run_number
+          apk_asset_name = f"muhaasib-android-v{version_code}-{short_sha}.apk"
 
           ref_type = os.environ["REF_TYPE"].strip()
           ref_name = os.environ["REF_NAME"].strip()
@@ -84,13 +86,14 @@ jobs:
               version_name = f"0.1.{run_number}+{short_sha}"
               release_tag = "android-latest"
 
+          # Do not strip passwords — whitespace may be significant.
           secret_names = [
               "ANDROID_KEYSTORE_BASE64",
               "ANDROID_KEYSTORE_PASSWORD",
               "ANDROID_KEY_ALIAS",
               "ANDROID_KEY_PASSWORD",
           ]
-          present = [name for name in secret_names if os.environ.get(name, "").strip()]
+          present = [name for name in secret_names if os.environ.get(name, "") != ""]
           if 0 < len(present) < len(secret_names):
               missing = [name for name in secret_names if name not in present]
               raise SystemExit(
@@ -135,6 +138,7 @@ jobs:
           append_output("short_sha", short_sha)
           append_output("version_code", str(version_code))
           append_output("version_name", version_name)
+          append_output("apk_asset_name", apk_asset_name)
           append_output("release_tag", release_tag)
           append_output("signed", signed)
           append_output("release_notes", commit_subject)
@@ -170,20 +174,21 @@ jobs:
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          APK_ASSET_NAME: ${{ steps.meta.outputs.apk_asset_name }}
           RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
           RELEASE_NOTES: ${{ steps.meta.outputs.release_notes }}
           REPO: ${{ github.repository }}
         run: |
           mkdir -p dist
           if [ "$SIGNED" = "true" ]; then
-            cp android/app/build/outputs/apk/release/app-release.apk dist/muhaasib-android.apk
+            cp android/app/build/outputs/apk/release/app-release.apk "dist/${APK_ASSET_NAME}"
             APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
             if [ -z "$APKSIGNER" ]; then
               echo "apksigner not found under ANDROID_HOME/build-tools" >&2
               exit 1
             fi
-            "$APKSIGNER" verify --print-certs dist/muhaasib-android.apk
-            (cd dist && sha256sum muhaasib-android.apk > SHA256SUMS.txt)
+            "$APKSIGNER" verify --print-certs "dist/${APK_ASSET_NAME}"
+            (cd dist && sha256sum "${APK_ASSET_NAME}" > SHA256SUMS.txt)
             python3 - <<'PY'
           import datetime
           import hashlib
@@ -191,7 +196,8 @@ jobs:
           import os
           from pathlib import Path
 
-          apk_path = Path("dist/muhaasib-android.apk")
+          apk_name = os.environ["APK_ASSET_NAME"]
+          apk_path = Path("dist") / apk_name
           digest = hashlib.sha256(apk_path.read_bytes()).hexdigest()
           size_bytes = apk_path.stat().st_size
           repo = os.environ["REPO"]
@@ -201,7 +207,8 @@ jobs:
               "versionName": os.environ["VERSION_NAME"],
               "commitSha": os.environ["TARGET_SHA"],
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/muhaasib-android.apk",
+              # Version-specific asset name guarantees every manifest points to an immutable APK URL.
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}",
               "sha256": digest,
               "sizeBytes": size_bytes,
               "releaseNotes": os.environ["RELEASE_NOTES"],
@@ -211,7 +218,8 @@ jobs:
           PY
           else
             cp android/app/build/outputs/apk/debug/app-debug.apk dist/muhaasib-android-debug.apk
-            (cd dist && sha256sum muhaasib-android-debug.apk > SHA256SUMS.txt)
+            # Use a separate checksum file so fallback debug runs never clobber a signed release's SHA256SUMS.txt.
+            (cd dist && sha256sum muhaasib-android-debug.apk > SHA256SUMS-debug.txt)
           fi
 
       - name: Publish GitHub Release
@@ -222,6 +230,7 @@ jobs:
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
           VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          APK_ASSET_NAME: ${{ steps.meta.outputs.apk_asset_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
         run: |
@@ -230,57 +239,107 @@ jobs:
             local title="$2"
             local notes="$3"
             local prerelease_flag="$4"
+            local apk_file="dist/${APK_ASSET_NAME}"
             if gh release view "$tag" >/dev/null 2>&1; then
               if [ -n "$prerelease_flag" ]; then
                 gh release edit "$tag" --tag "$tag" --target "$TARGET_SHA" --title "$title" --notes "$notes"
               else
                 gh release edit "$tag" --tag "$tag" --title "$title" --notes "$notes"
               fi
-              # Upload APK and checksum first so latest.json never points at a half-updated release.
-              gh release upload "$tag" dist/muhaasib-android.apk dist/SHA256SUMS.txt --clobber
+              # Upload APK and checksum first so latest.json never references an unuploaded asset.
+              gh release upload "$tag" "$apk_file" dist/SHA256SUMS.txt --clobber
               gh release upload "$tag" dist/latest.json --clobber
             else
               if [ -n "$prerelease_flag" ]; then
-                gh release create "$tag" dist/muhaasib-android.apk dist/SHA256SUMS.txt dist/latest.json \
+                gh release create "$tag" "$apk_file" dist/SHA256SUMS.txt dist/latest.json \
                   --prerelease \
                   --target "$TARGET_SHA" \
                   --title "$title" \
                   --notes "$notes"
               else
-                gh release create "$tag" dist/muhaasib-android.apk dist/SHA256SUMS.txt dist/latest.json \
+                gh release create "$tag" "$apk_file" dist/SHA256SUMS.txt dist/latest.json \
                   --title "$title" \
                   --notes "$notes"
               fi
             fi
           }
 
+          should_update_latest_channel() {
+            local prev_dir="$RUNNER_TEMP/prev-latest"
+            rm -rf "$prev_dir"
+            mkdir -p "$prev_dir"
+            if ! gh release view "android-latest" >/dev/null 2>&1; then
+              return 0
+            fi
+            if ! gh release view "android-latest" --json assets --jq '.assets[].name' | grep -qx "latest.json"; then
+              return 0
+            fi
+            gh release download "android-latest" -p "latest.json" -D "$prev_dir"
+            python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          new_code = int(os.environ["VERSION_CODE"])
+          prev_file = Path(os.environ["RUNNER_TEMP"]) / "prev-latest" / "latest.json"
+          try:
+              prev = json.loads(prev_file.read_text(encoding="utf-8"))
+              prev_code = int(prev.get("versionCode", 0))
+          except Exception as exc:
+              raise SystemExit(f"Existing android-latest latest.json could not be parsed: {exc}") from exc
+          if prev_code > new_code:
+              print(
+                  f"::warning::Skipping android-latest update: existing versionCode {prev_code} "
+                  f"is newer than candidate {new_code} (possible rerun of an older workflow run)."
+              )
+              sys.exit(10)
+          sys.exit(0)
+          PY
+            local rc=$?
+            if [ "$rc" -eq 10 ]; then
+              return 1
+            fi
+            if [ "$rc" -ne 0 ]; then
+              exit "$rc"
+            fi
+            return 0
+          }
+
           if [ "$SIGNED" = "true" ]; then
-            NOTES="Signed Muhaasib Android release \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`, commit \`${SHORT_SHA}\`). Upgrades in-place over previous signed releases without losing app data or device approval."
+            NOTES="Signed Muhaasib Android release \`${VERSION_NAME}\` (versionCode \`${VERSION_CODE}\`, asset \`${APK_ASSET_NAME}\`, commit \`${SHORT_SHA}\`). Upgrades in-place over previous signed releases without losing app data or device approval."
             if [ "$REF_TYPE" = "tag" ]; then
               publish_signed_to_tag "$REF_NAME" "Muhaasib Android $REF_NAME" "$NOTES" ""
-              # Mirror latest.json to android-latest (apkUrl remains pinned to the immutable tag release).
-              publish_signed_to_tag "android-latest" "Muhaasib Android Latest ($VERSION_NAME)" "$NOTES" "--prerelease"
+              if should_update_latest_channel; then
+                # Mirror latest.json (apkUrl pinned to immutable tag release) only if not older than android-latest.
+                publish_signed_to_tag "android-latest" "Muhaasib Android Latest ($VERSION_NAME)" "$NOTES" "--prerelease"
+              fi
             else
-              publish_signed_to_tag "android-latest" "Muhaasib Android Latest ($VERSION_NAME)" "$NOTES" "--prerelease"
+              if should_update_latest_channel; then
+                publish_signed_to_tag "android-latest" "Muhaasib Android Latest ($VERSION_NAME)" "$NOTES" "--prerelease"
+              fi
             fi
           else
-            NOTES="Automated Android debug APK built from commit \`${SHORT_SHA}\` (unsigned fallback — configure signing secrets per docs/RUNBOOK-android-release.md to enable signed releases and in-app updates)."
+            NOTES="Automated Android debug APK built from commit \`${SHORT_SHA}\` (fallback without signing secrets — configure secrets per docs/RUNBOOK-android-release.md to enable signed releases and in-app updates)."
             if [ "$REF_TYPE" = "tag" ]; then
               TAG="$REF_NAME"
               if gh release view "$TAG" >/dev/null 2>&1; then
-                gh release upload "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS.txt --clobber
+                gh release upload "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS-debug.txt --clobber
               else
-                gh release create "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS.txt \
+                gh release create "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS-debug.txt \
                   --title "Muhaasib Android $TAG" \
                   --notes "$NOTES"
               fi
             else
               TAG="android-latest"
               if gh release view "$TAG" >/dev/null 2>&1; then
-                gh release edit "$TAG" --tag "$TAG" --target "$TARGET_SHA" --title "Muhaasib Android Latest ($SHORT_SHA)" --notes "$NOTES"
-                gh release upload "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS.txt --clobber
+                # Never overwrite a signed release's title, notes, SHA256SUMS.txt, or latest.json from a debug fallback run.
+                if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "latest.json"; then
+                  gh release edit "$TAG" --tag "$TAG" --target "$TARGET_SHA" --title "Muhaasib Android Latest ($SHORT_SHA)" --notes "$NOTES"
+                fi
+                gh release upload "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS-debug.txt --clobber
               else
-                gh release create "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS.txt \
+                gh release create "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS-debug.txt \
                   --prerelease \
                   --target "$TARGET_SHA" \
                   --title "Muhaasib Android Latest ($SHORT_SHA)" \

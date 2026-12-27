@@ -68,7 +68,6 @@ import com.muhaasib.app.core.update.AppUpdateManager
 import com.muhaasib.app.core.update.AppUpdateUiState
 import com.muhaasib.app.data.local.OutboxDao
 import com.muhaasib.app.data.offline.GlobalSyncBadgeState
-import com.muhaasib.app.data.offline.OfflineSyncEngine
 import com.muhaasib.app.ui.update.AppUpdateBanner
 import com.muhaasib.app.ui.update.AppUpdateBottomSheet
 import kotlinx.coroutines.launch
@@ -255,9 +254,6 @@ class MainActivity : ComponentActivity() {
     lateinit var appUpdateManager: AppUpdateManager
 
     @Inject
-    lateinit var offlineSyncEngine: OfflineSyncEngine
-
-    @Inject
     lateinit var outboxDao: OutboxDao
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -309,14 +305,17 @@ class MainActivity : ComponentActivity() {
                     },
                     onStartUpdateDownload = { updater?.startDownload() },
                     onCancelUpdateDownload = { updater?.cancelDownload() },
-                    onInstallUpdate = { isUiWriteActive ->
+                    onInstallUpdate = {
                         updater?.let { mgr ->
                             lifecycleScope.launch {
                                 mgr.installVerifiedUpdate(
-                                    isWriteInFlight = {
-                                        isUiWriteActive ||
-                                            (::offlineSyncEngine.isInitialized && offlineSyncEngine.isSyncInFlight.value) ||
-                                            (::outboxDao.isInitialized && runCatching { outboxDao.countSyncing() > 0 }.getOrDefault(false))
+                                    additionalBusyCheck = {
+                                        if (!::outboxDao.isInitialized) {
+                                            false
+                                        } else {
+                                            // Exceptions propagate to ActiveWriteCoordinator, which fails closed (treats as busy).
+                                            outboxDao.countSyncing() > 0
+                                        }
                                     },
                                 )
                             }
@@ -361,7 +360,7 @@ internal fun MuhaasibRoot(
     onCheckForUpdates: () -> Unit = {},
     onStartUpdateDownload: () -> Unit = {},
     onCancelUpdateDownload: () -> Unit = {},
-    onInstallUpdate: (isUiWriteActive: Boolean) -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     onDismissUpdateBanner: () -> Unit = {},
 ) {
     var showUpdateSheet by rememberSaveable { mutableStateOf(false) }
@@ -471,7 +470,7 @@ internal fun MuhaasibRoot(
                     state = updateUiState,
                     onStartDownload = onStartUpdateDownload,
                     onCancelDownload = onCancelUpdateDownload,
-                    onInstallNow = { onInstallUpdate(false) },
+                    onInstallNow = onInstallUpdate,
                     onLater = {
                         showUpdateSheet = false
                         onDismissUpdateBanner()
@@ -2445,9 +2444,7 @@ internal fun MuhaasibRoot(
                 state = updateUiState,
                 onStartDownload = onStartUpdateDownload,
                 onCancelDownload = onCancelUpdateDownload,
-                onInstallNow = {
-                    onInstallUpdate(isPosCheckoutActive || syncQueueState?.isManualSyncing == true)
-                },
+                onInstallNow = onInstallUpdate,
                 onLater = {
                     showUpdateSheet = false
                     onDismissUpdateBanner()

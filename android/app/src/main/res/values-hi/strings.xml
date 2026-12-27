@@ -2010,4 +2010,6 @@
     <string name="update_error_download_failed">अपडेट डाउनलोड विफल रहा। कृपया पुनः प्रयास करें।</string>
     <string name="update_error_active_write">अपडेट इंस्टॉल करने से पहले चालू बिलिंग या सिंक पूरा करें।</string>
     <string name="update_error_installer_unavailable">इस डिवाइस पर Android पैकेज इंस्टॉलर खोला नहीं जा सका।</string>
+    <string name="update_error_debug_disabled">लोकल डीबग (.dev) बिल्ड पर इन-ऐप अपडेट बंद हैं।</string>
+    <string name="update_error_package_mismatch">डाउनलोड की गई APK का पैकेज ID इस ऐप से मेल नहीं खाता और हटा दी गई।</string>
 </resources>

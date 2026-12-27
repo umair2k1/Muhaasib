@@ -17,6 +17,10 @@ fun readBuildProperty(name: String): String? =
     providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
         ?: providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
 
+fun readRawBuildProperty(name: String): String? =
+    providers.gradleProperty(name).orNull?.takeIf { it.isNotEmpty() }
+        ?: providers.environmentVariable(name).orNull?.takeIf { it.isNotEmpty() }
+
 fun String.escapeForBuildConfig(): String =
     replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -34,9 +38,9 @@ val defaultUpdateManifestUrl = "https://github.com/umair2k1/Muhaasib/releases/do
 val configuredUpdateManifestUrl = readBuildProperty("MUHAASIB_UPDATE_MANIFEST_URL") ?: defaultUpdateManifestUrl
 
 val releaseKeystorePath = readBuildProperty("ANDROID_KEYSTORE_PATH")
-val releaseKeystorePassword = readBuildProperty("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeystorePassword = readRawBuildProperty("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = readBuildProperty("ANDROID_KEY_ALIAS")
-val releaseKeyPassword = readBuildProperty("ANDROID_KEY_PASSWORD")
+val releaseKeyPassword = readRawBuildProperty("ANDROID_KEY_PASSWORD")
 val releaseSigningValues = listOf(
     "ANDROID_KEYSTORE_PATH" to releaseKeystorePath,
     "ANDROID_KEYSTORE_PASSWORD" to releaseKeystorePassword,
@@ -44,18 +48,9 @@ val releaseSigningValues = listOf(
     "ANDROID_KEY_PASSWORD" to releaseKeyPassword,
 )
 val hasCompleteReleaseSigning = releaseSigningValues.all { it.second != null }
+val missingReleaseSigningKeys = releaseSigningValues.filter { it.second == null }.map { it.first }
 val hasPartialReleaseSigning = releaseSigningValues.any { it.second != null } && !hasCompleteReleaseSigning
-if (hasPartialReleaseSigning) {
-    val missing = releaseSigningValues.filter { it.second == null }.joinToString(", ") { it.first }
-    throw GradleException("Incomplete Android release signing configuration; missing: $missing")
-}
-val releaseKeystoreFile = releaseKeystorePath?.let { path ->
-    file(path).also { f ->
-        if (!f.isFile) {
-            throw GradleException("ANDROID_KEYSTORE_PATH does not point to an existing file: ${f.absolutePath}")
-        }
-    }
-}
+val releaseKeystoreFile = releaseKeystorePath?.let { file(it) }
 
 android {
     namespace = "com.muhaasib.app"
@@ -91,6 +86,7 @@ android {
         debug {
             // Keep local dev installs isolated so they never collide with production signing certificates.
             applicationIdSuffix = ".dev"
+            buildConfigField("boolean", "ENABLE_IN_APP_UPDATES", "false")
             buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:5000\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV", "true")
         }
@@ -99,6 +95,7 @@ android {
             if (hasCompleteReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
+            buildConfigField("boolean", "ENABLE_IN_APP_UPDATES", "true")
             buildConfigField("String", "DEFAULT_BASE_URL", "\"https://pos.muhaasib.io\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV", "false")
             proguardFiles(
@@ -219,6 +216,28 @@ tasks.named<GenerateTask>("openApiGenerate") {
 tasks.configureEach {
     if (name.startsWith("compile") || name.startsWith("ksp")) {
         dependsOn(tasks.named("openApiGenerate"))
+    }
+}
+
+val validateReleaseSigningTask = tasks.register("validateReleaseSigning") {
+    doLast {
+        if (hasPartialReleaseSigning) {
+            throw GradleException(
+                "Incomplete Android release signing configuration; missing: " +
+                    missingReleaseSigningKeys.joinToString(", "),
+            )
+        }
+        if (releaseKeystoreFile != null && !releaseKeystoreFile.isFile) {
+            throw GradleException(
+                "ANDROID_KEYSTORE_PATH does not point to an existing file: ${releaseKeystoreFile.absolutePath}",
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name in setOf("validateSigningRelease", "packageRelease", "assembleRelease", "bundleRelease")) {
+        dependsOn(validateReleaseSigningTask)
     }
 }
 

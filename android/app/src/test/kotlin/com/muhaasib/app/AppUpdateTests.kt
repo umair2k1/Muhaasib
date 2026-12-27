@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.muhaasib.app.core.network.ClockProvider
+import com.muhaasib.app.core.update.ActiveWriteCoordinator
 import com.muhaasib.app.core.update.AppUpdateErrorKind
 import com.muhaasib.app.core.update.AppUpdateInstallOutcome
 import com.muhaasib.app.core.update.AppUpdateInstaller
@@ -24,8 +25,11 @@ import com.muhaasib.app.ui.settings.SettingsUiState
 import com.muhaasib.app.ui.theme.MuhaasibTheme
 import com.muhaasib.app.ui.update.AppUpdateBanner
 import com.muhaasib.app.ui.update.AppUpdateBottomSheet
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -87,11 +91,15 @@ class AppUpdateTests {
         currentVersionCode: Int = 1001,
         currentVersionName: String = "0.1.1",
         allowInsecureHttp: Boolean = true,
+        updatesEnabled: Boolean = true,
+        expectedPackageName: String = "com.muhaasib.app",
+        activeWriteCoordinator: ActiveWriteCoordinator = ActiveWriteCoordinator(),
         manifestUrl: String = server.url("/latest.json").toString(),
         okHttpClient: OkHttpClient = AppUpdateManager.createDefaultHttpClient(),
     ): AppUpdateManager = AppUpdateManager.createForTesting(
         preferences = prefs,
         installer = fakeInstaller,
+        activeWriteCoordinator = activeWriteCoordinator,
         isOnlineProvider = { isOnline },
         clock = fakeClock,
         ioDispatcher = Dispatchers.IO,
@@ -100,6 +108,8 @@ class AppUpdateTests {
         manifestUrl = manifestUrl,
         currentVersionCode = currentVersionCode,
         currentVersionName = currentVersionName,
+        expectedPackageName = expectedPackageName,
+        updatesEnabled = updatesEnabled,
         allowInsecureHttp = allowInsecureHttp,
     )
 
@@ -249,7 +259,15 @@ class AppUpdateTests {
         // Active write blocks installation
         assertEquals(
             AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE,
-            manager.installVerifiedUpdate(isWriteInFlight = { true }),
+            manager.installVerifiedUpdate(additionalBusyCheck = { true }),
+        )
+        assertEquals(AppUpdateErrorKind.ACTIVE_WRITE_IN_FLIGHT, manager.state.value.errorKind)
+        assertTrue(fakeInstaller.launchedFiles.isEmpty())
+
+        // Busy-check exception fails closed (blocks installation)
+        assertEquals(
+            AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE,
+            manager.installVerifiedUpdate(additionalBusyCheck = { error("db unavailable") }),
         )
         assertEquals(AppUpdateErrorKind.ACTIVE_WRITE_IN_FLIGHT, manager.state.value.errorKind)
         assertTrue(fakeInstaller.launchedFiles.isEmpty())
@@ -258,7 +276,7 @@ class AppUpdateTests {
         fakeInstaller.canInstall = false
         assertEquals(
             AppUpdateInstallOutcome.PERMISSION_REQUIRED,
-            manager.installVerifiedUpdate(isWriteInFlight = { false }),
+            manager.installVerifiedUpdate(additionalBusyCheck = { false }),
         )
         assertTrue(manager.state.value.needsInstallPermission)
         assertEquals(1, fakeInstaller.settingsOpens)
@@ -269,10 +287,154 @@ class AppUpdateTests {
         assertFalse(manager.state.value.needsInstallPermission)
         assertEquals(
             AppUpdateInstallOutcome.LAUNCHED,
-            manager.installVerifiedUpdate(isWriteInFlight = { false }),
+            manager.installVerifiedUpdate(additionalBusyCheck = { false }),
         )
         assertEquals(1, fakeInstaller.launchedFiles.size)
         assertEquals("muhaasib-1005.apk", fakeInstaller.launchedFiles.single().name)
+    }
+
+    @Test
+    fun checkForUpdate_disabledForDebugBuild_andOfflineCheckPreservesReadyState() = runBlocking {
+        val debugManager = createManager(currentVersionCode = 1001, updatesEnabled = false)
+        debugManager.checkForUpdate(force = false)
+        assertEquals(0, server.requestCount)
+        assertEquals(AppUpdatePhase.IDLE, debugManager.state.value.phase)
+
+        debugManager.checkForUpdate(force = true)
+        assertEquals(0, server.requestCount)
+        assertEquals(AppUpdatePhase.ERROR, debugManager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.DISABLED_FOR_DEBUG_BUILD, debugManager.state.value.errorKind)
+
+        val payload = "verified-apk-ready-bytes".toByteArray()
+        server.enqueue(MockResponse().setBody(manifestJson(1005, sha256 = sha256Hex(payload), sizeBytes = payload.size.toLong())))
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        val manager = createManager(currentVersionCode = 1001)
+        manager.checkForUpdate(force = true)
+        assertTrue(manager.downloadAndVerify(manager.state.value.availableManifest!!))
+        assertEquals(AppUpdatePhase.READY_TO_INSTALL, manager.state.value.phase)
+
+        isOnline = false
+        manager.checkForUpdate(force = true)
+        assertEquals(AppUpdatePhase.READY_TO_INSTALL, manager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.OFFLINE, manager.state.value.errorKind)
+        assertEquals("muhaasib-1005.apk", manager.state.value.verifiedApkFile?.name)
+    }
+
+    @Test
+    fun downloadAndVerify_packageMismatchDeletesApkAndFails() = runBlocking {
+        val payload = "wrong-package-apk-bytes".toByteArray()
+        val manifest = AppUpdateManifest(
+            versionCode = 1011,
+            versionName = "0.1.11",
+            apkUrl = server.url("/wrong-pkg.apk").toString(),
+            sha256 = sha256Hex(payload),
+            sizeBytes = payload.size.toLong(),
+        )
+        fakeInstaller.packageMatches = false
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        val manager = createManager(currentVersionCode = 1001)
+        assertFalse(manager.downloadAndVerify(manifest))
+        assertEquals(AppUpdatePhase.ERROR, manager.state.value.phase)
+        assertEquals(AppUpdateErrorKind.PACKAGE_MISMATCH, manager.state.value.errorKind)
+        assertFalse(File(updatesDir, "muhaasib-1011.apk").exists())
+    }
+
+    @Test
+    fun downloadAndVerify_olderManifestDoesNotOverwriteNewerManifest() = runBlocking {
+        val payloadOld = "older-apk-payload-1005".toByteArray()
+        val shaOld = sha256Hex(payloadOld)
+        val shaNew = "f".repeat(64)
+
+        // Seed state with newer manifest 1006 already observed.
+        server.enqueue(MockResponse().setBody(manifestJson(1006, sha256 = shaNew, sizeBytes = 500L)))
+        val manager = createManager(currentVersionCode = 1001)
+        manager.checkForUpdate(force = true)
+        assertEquals(1006, manager.state.value.availableManifest?.versionCode)
+
+        // Start download when manifest 1005 is active, or attempt download after 1006 is observed -> must NOT downgrade state.
+        val oldManifest = AppUpdateManifest(
+            versionCode = 1005,
+            versionName = "0.1.5",
+            apkUrl = server.url("/old.apk").toString(),
+            sha256 = shaOld,
+            sizeBytes = payloadOld.size.toLong(),
+        )
+        server.enqueue(MockResponse().setBody(Buffer().write(payloadOld)))
+        assertFalse(manager.downloadAndVerify(oldManifest))
+        assertEquals(1006, manager.state.value.availableManifest?.versionCode)
+        assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+        assertEquals(0, prefs.pendingApkVersionCode)
+    }
+
+    @Test
+    fun cancelDownload_interruptsActiveHttpCallWithoutReportingError() = runBlocking {
+        val callStarted = CompletableDeferred<Unit>()
+        server.enqueue(MockResponse().setBody(manifestJson(1012, sha256 = "a".repeat(64), sizeBytes = 1024L)))
+        val seedClient = AppUpdateManager.createDefaultHttpClient().newBuilder()
+            .addInterceptor { chain ->
+                if (chain.request().url.encodedPath.endsWith(".json")) {
+                    chain.proceed(chain.request())
+                } else {
+                    callStarted.complete(Unit)
+                    while (!chain.call().isCanceled()) {
+                        Thread.sleep(20L)
+                    }
+                    throw java.io.IOException("Canceled")
+                }
+            }
+            .build()
+        val activeManager = createManager(currentVersionCode = 1001, okHttpClient = seedClient)
+        activeManager.checkForUpdate(force = true)
+        val job = activeManager.startDownload()!!
+        callStarted.await()
+        activeManager.cancelDownload()
+        job.join()
+        assertEquals(AppUpdatePhase.AVAILABLE, activeManager.state.value.phase)
+        assertNull(activeManager.state.value.errorKind)
+        assertFalse(File(updatesDir, "muhaasib-1012.apk.part").exists())
+    }
+
+    @Test
+    fun activeWriteCoordinator_blocksInstallerWhileCheckoutOrSyncActive() = runBlocking {
+        val coordinator = ActiveWriteCoordinator()
+        val payload = "coordinator-test-apk-bytes".toByteArray()
+        server.enqueue(MockResponse().setBody(manifestJson(1009, sha256 = sha256Hex(payload), sizeBytes = payload.size.toLong())))
+        server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+        val manager = createManager(currentVersionCode = 1001, activeWriteCoordinator = coordinator)
+        manager.checkForUpdate(force = true)
+        assertTrue(manager.downloadAndVerify(manager.state.value.availableManifest!!))
+
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val writeJob = async(Dispatchers.IO) {
+            coordinator.withLocalWrite {
+                entered.complete(Unit)
+                release.await()
+            }
+        }
+        entered.await()
+        yield()
+        assertEquals(AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE, manager.installVerifiedUpdate())
+        assertTrue(fakeInstaller.launchedFiles.isEmpty())
+
+        release.complete(Unit)
+        writeJob.await()
+
+        val syncEntered = CompletableDeferred<Unit>()
+        val syncRelease = CompletableDeferred<Unit>()
+        val syncJob = async(Dispatchers.IO) {
+            coordinator.withSyncRun {
+                syncEntered.complete(Unit)
+                syncRelease.await()
+            }
+        }
+        syncEntered.await()
+        assertEquals(AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE, manager.installVerifiedUpdate())
+        syncRelease.complete(Unit)
+        syncJob.await()
+
+        assertEquals(AppUpdateInstallOutcome.LAUNCHED, manager.installVerifiedUpdate())
+        assertEquals(1, fakeInstaller.launchedFiles.size)
     }
 
     @Test
@@ -486,10 +648,12 @@ class AppUpdateTests {
 
     private class FakeInstaller : AppUpdateInstaller {
         var canInstall: Boolean = true
+        var packageMatches: Boolean = true
         var settingsOpens: Int = 0
         val launchedFiles = mutableListOf<File>()
 
         override fun canRequestPackageInstalls(): Boolean = canInstall
+        override fun verifyPackageIdentity(apkFile: File, expectedPackageName: String): Boolean = packageMatches
         override fun openUnknownSourcesSettings(): Boolean {
             settingsOpens++
             return true

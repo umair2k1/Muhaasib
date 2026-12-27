@@ -2010,4 +2010,6 @@
     <string name="update_error_download_failed">Update download fail hua. Dobara try karein.</string>
     <string name="update_error_active_write">Update install karne se pehle chal rahi billing ya sync complete karein.</string>
     <string name="update_error_installer_unavailable">Is device par Android package installer open nahi ho saka.</string>
+    <string name="update_error_debug_disabled">Local debug (.dev) builds par in-app updates disabled hain.</string>
+    <string name="update_error_package_mismatch">Downloaded APK ka package ID is app se match nahi karta aur delete kar di gayi.</string>
 </resources>

@@ -3,7 +3,9 @@ package com.muhaasib.app.core.update
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -13,6 +15,7 @@ import javax.inject.Singleton
 
 interface AppUpdateInstaller {
     fun canRequestPackageInstalls(): Boolean
+    fun verifyPackageIdentity(apkFile: File, expectedPackageName: String): Boolean
     fun openUnknownSourcesSettings(): Boolean
     fun launchPackageInstaller(apkFile: File): Boolean
 }
@@ -24,6 +27,22 @@ class AndroidAppUpdateInstaller @Inject constructor(
 
     override fun canRequestPackageInstalls(): Boolean =
         runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+
+    override fun verifyPackageIdentity(apkFile: File, expectedPackageName: String): Boolean {
+        if (!apkFile.isFile || expectedPackageName.isBlank()) return false
+        return runCatching {
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            }
+            archiveInfo?.packageName == expectedPackageName
+        }.getOrDefault(false)
+    }
 
     override fun openUnknownSourcesSettings(): Boolean {
         val intent = Intent(

@@ -9,6 +9,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +23,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,6 +35,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
@@ -40,8 +43,9 @@ import kotlin.coroutines.coroutineContext
 private class InsecureRedirectException(message: String) : IOException(message)
 
 /**
- * Coordinates throttled update checks, HTTPS-only streaming downloads with strict byte-length
- * and SHA-256 verification, stale APK cleanup, and active-write-guarded in-place installation.
+ * Coordinates throttled update checks, HTTPS-only streaming downloads with strict byte-length,
+ * SHA-256, and package-identity verification, stale APK cleanup, and active-write-guarded
+ * in-place installation.
  *
  * Uses a dedicated unauthenticated [OkHttpClient] so backend bearer tokens and tenant headers
  * are never sent to GitHub Releases or external update mirrors.
@@ -50,6 +54,7 @@ private class InsecureRedirectException(message: String) : IOException(message)
 class AppUpdateManager private constructor(
     private val preferences: AppUpdatePreferences,
     private val installer: AppUpdateInstaller,
+    private val activeWriteCoordinator: ActiveWriteCoordinator,
     private val isOnlineProvider: () -> Boolean,
     private val clock: ClockProvider,
     private val ioDispatcher: CoroutineDispatcher,
@@ -58,6 +63,8 @@ class AppUpdateManager private constructor(
     private val manifestUrl: String,
     private val currentVersionCode: Int,
     private val currentVersionName: String,
+    private val expectedPackageName: String,
+    private val updatesEnabled: Boolean,
     private val allowInsecureHttp: Boolean,
 ) {
     @Inject
@@ -65,12 +72,14 @@ class AppUpdateManager private constructor(
         @ApplicationContext context: Context,
         preferences: AppUpdatePreferences,
         installer: AppUpdateInstaller,
+        activeWriteCoordinator: ActiveWriteCoordinator,
         networkMonitor: NetworkMonitor,
         clock: ClockProvider,
         @IoDispatcher ioDispatcher: CoroutineDispatcher,
     ) : this(
         preferences = preferences,
         installer = installer,
+        activeWriteCoordinator = activeWriteCoordinator,
         isOnlineProvider = { networkMonitor.isOnline.value },
         clock = clock,
         ioDispatcher = ioDispatcher,
@@ -79,6 +88,8 @@ class AppUpdateManager private constructor(
         manifestUrl = BuildConfig.UPDATE_MANIFEST_URL,
         currentVersionCode = BuildConfig.VERSION_CODE,
         currentVersionName = BuildConfig.VERSION_NAME,
+        expectedPackageName = context.packageName,
+        updatesEnabled = BuildConfig.ENABLE_IN_APP_UPDATES,
         allowInsecureHttp = false,
     )
 
@@ -88,6 +99,12 @@ class AppUpdateManager private constructor(
 
     @Volatile
     private var activeDownloadJob: Job? = null
+
+    @Volatile
+    private var activeHttpCall: Call? = null
+
+    @Volatile
+    private var activeCancelFlag: AtomicBoolean? = null
 
     private val _state = MutableStateFlow(
         AppUpdateUiState(
@@ -101,7 +118,9 @@ class AppUpdateManager private constructor(
     suspend fun onAppForeground() {
         cleanupOldApks()
         refreshInstallPermissionState()
-        checkForUpdate(force = false)
+        if (updatesEnabled) {
+            checkForUpdate(force = false)
+        }
     }
 
     fun refreshInstallPermissionState() {
@@ -164,6 +183,19 @@ class AppUpdateManager private constructor(
     suspend fun checkForUpdate(force: Boolean = false) {
         if (!checkMutex.tryLock()) return
         try {
+            if (!updatesEnabled) {
+                if (force) {
+                    _state.update {
+                        it.copy(
+                            phase = AppUpdatePhase.ERROR,
+                            errorKind = AppUpdateErrorKind.DISABLED_FOR_DEBUG_BUILD,
+                            errorDetail = null,
+                        )
+                    }
+                }
+                return
+            }
+
             val now = clock.nowEpochMs()
             val lastChecked = preferences.lastCheckEpochMs
             if (!force && !shouldAutoCheck(now, lastChecked)) {
@@ -172,11 +204,21 @@ class AppUpdateManager private constructor(
             if (activeDownloadJob?.isActive == true) {
                 return
             }
+
+            val previousManifest = _state.value.availableManifest
+            val previousPhase = _state.value.phase
+            val previousApk = _state.value.verifiedApkFile
+            val keepReadyState = previousManifest != null &&
+                previousApk != null &&
+                previousPhase == AppUpdatePhase.READY_TO_INSTALL
+
             if (!isOnlineProvider()) {
                 if (force) {
                     _state.update {
                         it.copy(
-                            phase = AppUpdatePhase.ERROR,
+                            phase = if (keepReadyState) AppUpdatePhase.READY_TO_INSTALL else AppUpdatePhase.ERROR,
+                            availableManifest = previousManifest,
+                            verifiedApkFile = previousApk,
                             errorKind = AppUpdateErrorKind.OFFLINE,
                             errorDetail = null,
                         )
@@ -190,7 +232,9 @@ class AppUpdateManager private constructor(
                 if (force) {
                     _state.update {
                         it.copy(
-                            phase = AppUpdatePhase.ERROR,
+                            phase = if (keepReadyState) AppUpdatePhase.READY_TO_INSTALL else AppUpdatePhase.ERROR,
+                            availableManifest = previousManifest,
+                            verifiedApkFile = previousApk,
                             errorKind = AppUpdateErrorKind.INVALID_MANIFEST,
                             errorDetail = "Invalid update manifest URL.",
                         )
@@ -199,9 +243,6 @@ class AppUpdateManager private constructor(
                 return
             }
 
-            val previousManifest = _state.value.availableManifest
-            val previousPhase = _state.value.phase
-            val previousApk = _state.value.verifiedApkFile
             if (force || previousManifest == null) {
                 _state.update {
                     it.copy(
@@ -242,7 +283,8 @@ class AppUpdateManager private constructor(
                         val hasVerifiedExisting = withContext(ioDispatcher) {
                             existingFile.isFile &&
                                 existingFile.length() == manifest.sizeBytes &&
-                                verifyFileSha256(existingFile, manifest.sha256)
+                                verifyFileSha256(existingFile, manifest.sha256) &&
+                                installer.verifyPackageIdentity(existingFile, expectedPackageName)
                         }
                         if (hasVerifiedExisting) {
                             preferences.pendingApkVersionCode = manifest.versionCode
@@ -283,11 +325,7 @@ class AppUpdateManager private constructor(
                     if (force) {
                         _state.update {
                             it.copy(
-                                phase = if (previousManifest != null && previousPhase == AppUpdatePhase.READY_TO_INSTALL) {
-                                    AppUpdatePhase.READY_TO_INSTALL
-                                } else {
-                                    AppUpdatePhase.ERROR
-                                },
+                                phase = if (keepReadyState) AppUpdatePhase.READY_TO_INSTALL else AppUpdatePhase.ERROR,
                                 availableManifest = previousManifest,
                                 verifiedApkFile = previousApk,
                                 errorKind = result.kind,
@@ -316,28 +354,41 @@ class AppUpdateManager private constructor(
     }
 
     fun startDownload(): Job? {
+        if (!updatesEnabled) return null
         val manifest = _state.value.availableManifest ?: return null
         if (activeDownloadJob?.isActive == true) return activeDownloadJob
+        val cancelFlag = AtomicBoolean(false)
         var createdJob: Job? = null
-        val job = downloadScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+        val job = downloadScope.launch(start = CoroutineStart.LAZY) {
             try {
-                downloadAndVerify(manifest)
+                downloadAndVerify(manifest, cancelFlag)
             } finally {
                 if (activeDownloadJob === createdJob) {
                     activeDownloadJob = null
                 }
+                if (activeCancelFlag === cancelFlag) {
+                    activeCancelFlag = null
+                }
             }
         }
         createdJob = job
+        activeCancelFlag = cancelFlag
         activeDownloadJob = job
         job.start()
         return job
     }
 
     fun cancelDownload() {
+        val cancelFlag = activeCancelFlag
+        val callToCancel = activeHttpCall
         val job = activeDownloadJob
+        cancelFlag?.set(true)
+        activeCancelFlag = null
         activeDownloadJob = null
         job?.cancel()
+        if (callToCancel != null) {
+            downloadScope.launch { callToCancel.cancel() }
+        }
         val manifest = _state.value.availableManifest
         _state.update {
             it.copy(
@@ -353,176 +404,202 @@ class AppUpdateManager private constructor(
         // so cancelling and immediately retrying can never race on deleting the new download's file.
     }
 
-    internal suspend fun downloadAndVerify(manifest: AppUpdateManifest): Boolean = withContext(ioDispatcher) {
+    internal suspend fun downloadAndVerify(
+        manifest: AppUpdateManifest,
+        cancelFlag: AtomicBoolean = AtomicBoolean(false),
+    ): Boolean = withContext(ioDispatcher) {
         downloadMutex.withLock {
-        val dir = updatesDir
-        if (!dir.exists() && !dir.mkdirs()) {
-            _state.update {
-                it.copy(
-                    phase = AppUpdatePhase.ERROR,
-                    errorKind = AppUpdateErrorKind.DOWNLOAD_FAILED,
-                    errorDetail = "Unable to create update cache directory.",
-                )
-            }
-            return@withContext false
-        }
-        val partFile = partFileForVersion(manifest.versionCode)
-        val finalFile = apkFileForVersion(manifest.versionCode)
-        if (partFile.exists()) {
-            partFile.delete()
-        }
-        _state.update {
-            it.copy(
-                phase = AppUpdatePhase.DOWNLOADING,
-                availableManifest = manifest,
-                verifiedApkFile = null,
-                bytesDownloaded = 0L,
-                totalBytes = manifest.sizeBytes,
-                isBannerDismissed = false,
-                errorKind = null,
-                errorDetail = null,
-            )
-        }
-
-        var response: Response? = null
-        var succeeded = false
-        try {
-            response = executeWithHttpsRedirects(manifest.apkUrl)
-            if (!response.isSuccessful) {
-                throw IOException("HTTP ${response.code}")
-            }
-            val body = response.body ?: throw IOException("Empty download response body.")
-            val contentLength = body.contentLength()
-            if (contentLength > 0L && contentLength != manifest.sizeBytes) {
-                throw SizeMismatchException("Expected ${manifest.sizeBytes} bytes, server reported $contentLength.")
-            }
-
-            val digest = MessageDigest.getInstance("SHA-256")
-            var written = 0L
-            var lastUiUpdateMs = 0L
-            var lastPercent = -1
-            val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
-
-            body.byteStream().use { input ->
-                FileOutputStream(partFile).use { output ->
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        written += read
-                        if (written > AppUpdateManifest.MAX_APK_BYTES || written > manifest.sizeBytes) {
-                            throw SizeMismatchException(
-                                "Downloaded payload exceeded expected size (${manifest.sizeBytes} bytes).",
-                            )
-                        }
-                        output.write(buffer, 0, read)
-                        digest.update(buffer, 0, read)
-
-                        val now = clock.nowEpochMs()
-                        val pct = ((written * 100L) / manifest.sizeBytes).toInt().coerceIn(0, 100)
-                        if (pct != lastPercent && (now - lastUiUpdateMs >= PROGRESS_EMIT_INTERVAL_MS || pct == 100)) {
-                            lastPercent = pct
-                            lastUiUpdateMs = now
-                            _state.update { it.copy(bytesDownloaded = written) }
-                        }
+            if (cancelFlag.get()) return@withLock false
+            val dir = updatesDir
+            if (!dir.exists() && !dir.mkdirs()) {
+                if (!cancelFlag.get()) {
+                    _state.update {
+                        it.copy(
+                            phase = AppUpdatePhase.ERROR,
+                            errorKind = AppUpdateErrorKind.DOWNLOAD_FAILED,
+                            errorDetail = "Unable to create update cache directory.",
+                        )
                     }
-                    output.fd.sync()
+                }
+                return@withLock false
+            }
+            val partFile = partFileForVersion(manifest.versionCode)
+            val finalFile = apkFileForVersion(manifest.versionCode)
+            var canStart = false
+            _state.update { current ->
+                canStart = false
+                val currentVersion = current.availableManifest?.versionCode
+                if (currentVersion != null && currentVersion > manifest.versionCode) {
+                    current
+                } else {
+                    canStart = true
+                    current.copy(
+                        phase = AppUpdatePhase.DOWNLOADING,
+                        availableManifest = manifest,
+                        verifiedApkFile = null,
+                        bytesDownloaded = 0L,
+                        totalBytes = manifest.sizeBytes,
+                        isBannerDismissed = false,
+                        errorKind = null,
+                        errorDetail = null,
+                    )
                 }
             }
-
-            if (written != manifest.sizeBytes) {
-                throw SizeMismatchException("Downloaded $written bytes, expected ${manifest.sizeBytes}.")
+            if (!canStart) {
+                return@withLock false
             }
-            val actualDigest = digest.digest()
-            val expectedDigest = hexToBytes(manifest.sha256)
-            if (!MessageDigest.isEqual(expectedDigest, actualDigest)) {
-                throw ChecksumMismatchException("APK SHA-256 checksum does not match release manifest.")
-            }
-
-            if (finalFile.exists()) {
-                finalFile.delete()
-            }
-            if (!partFile.renameTo(finalFile)) {
-                throw IOException("Failed to finalize downloaded APK file.")
-            }
-            cleanupOldApks(keepApkName = finalFile.name)
-            preferences.pendingApkVersionCode = manifest.versionCode
-            succeeded = true
-            _state.update {
-                it.copy(
-                    phase = AppUpdatePhase.READY_TO_INSTALL,
-                    availableManifest = manifest,
-                    verifiedApkFile = finalFile,
-                    bytesDownloaded = manifest.sizeBytes,
-                    totalBytes = manifest.sizeBytes,
-                    errorKind = null,
-                    errorDetail = null,
-                )
-            }
-            true
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: InsecureRedirectException) {
-            _state.update {
-                it.copy(
-                    phase = AppUpdatePhase.ERROR,
-                    verifiedApkFile = null,
-                    bytesDownloaded = 0L,
-                    errorKind = AppUpdateErrorKind.INSECURE_REDIRECT,
-                    errorDetail = null,
-                )
-            }
-            false
-        } catch (sm: SizeMismatchException) {
-            _state.update {
-                it.copy(
-                    phase = AppUpdatePhase.ERROR,
-                    verifiedApkFile = null,
-                    bytesDownloaded = 0L,
-                    errorKind = AppUpdateErrorKind.SIZE_MISMATCH,
-                    errorDetail = sm.message,
-                )
-            }
-            false
-        } catch (cm: ChecksumMismatchException) {
-            _state.update {
-                it.copy(
-                    phase = AppUpdatePhase.ERROR,
-                    verifiedApkFile = null,
-                    bytesDownloaded = 0L,
-                    errorKind = AppUpdateErrorKind.CHECKSUM_MISMATCH,
-                    errorDetail = cm.message,
-                )
-            }
-            false
-        } catch (ex: Exception) {
-            _state.update {
-                it.copy(
-                    phase = AppUpdatePhase.ERROR,
-                    verifiedApkFile = null,
-                    bytesDownloaded = 0L,
-                    errorKind = AppUpdateErrorKind.DOWNLOAD_FAILED,
-                    errorDetail = ex.message,
-                )
-            }
-            false
-        } finally {
-            response?.close()
-            if (!succeeded && partFile.exists()) {
+            if (partFile.exists()) {
                 partFile.delete()
             }
-        }
+
+            var response: Response? = null
+            var succeeded = false
+            try {
+                response = executeWithHttpsRedirects(manifest.apkUrl, cancelFlag)
+                if (cancelFlag.get()) throw CancellationException("Download cancelled")
+                if (!response.isSuccessful) {
+                    throw IOException("HTTP ${response.code}")
+                }
+                val body = response.body ?: throw IOException("Empty download response body.")
+                val contentLength = body.contentLength()
+                if (contentLength > 0L && contentLength != manifest.sizeBytes) {
+                    throw SizeMismatchException("Expected ${manifest.sizeBytes} bytes, server reported $contentLength.")
+                }
+
+                val digest = MessageDigest.getInstance("SHA-256")
+                var written = 0L
+                var lastUiUpdateMs = 0L
+                var lastPercent = -1
+                val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+
+                body.byteStream().use { input ->
+                    FileOutputStream(partFile).use { output ->
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            if (cancelFlag.get()) throw CancellationException("Download cancelled")
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            written += read
+                            if (written > AppUpdateManifest.MAX_APK_BYTES || written > manifest.sizeBytes) {
+                                throw SizeMismatchException(
+                                    "Downloaded payload exceeded expected size (${manifest.sizeBytes} bytes).",
+                                )
+                            }
+                            output.write(buffer, 0, read)
+                            digest.update(buffer, 0, read)
+
+                            val now = clock.nowEpochMs()
+                            val pct = ((written * 100L) / manifest.sizeBytes).toInt().coerceIn(0, 100)
+                            if (pct != lastPercent && (now - lastUiUpdateMs >= PROGRESS_EMIT_INTERVAL_MS || pct == 100)) {
+                                lastPercent = pct
+                                lastUiUpdateMs = now
+                                if (!cancelFlag.get()) {
+                                    _state.update { current ->
+                                        val currentVersion = current.availableManifest?.versionCode
+                                        if (currentVersion != null && currentVersion != manifest.versionCode) {
+                                            current
+                                        } else {
+                                            current.copy(bytesDownloaded = written)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        output.fd.sync()
+                    }
+                }
+
+                if (written != manifest.sizeBytes) {
+                    throw SizeMismatchException("Downloaded $written bytes, expected ${manifest.sizeBytes}.")
+                }
+                val actualDigest = digest.digest()
+                val expectedDigest = hexToBytes(manifest.sha256)
+                if (!MessageDigest.isEqual(expectedDigest, actualDigest)) {
+                    throw ChecksumMismatchException("APK SHA-256 checksum does not match release manifest.")
+                }
+
+                if (finalFile.exists()) {
+                    finalFile.delete()
+                }
+                if (!partFile.renameTo(finalFile)) {
+                    throw IOException("Failed to finalize downloaded APK file.")
+                }
+                if (!installer.verifyPackageIdentity(finalFile, expectedPackageName)) {
+                    finalFile.delete()
+                    throw PackageMismatchException("Downloaded APK package ID does not match $expectedPackageName.")
+                }
+                succeeded = true
+
+                // Do not overwrite state or pendingApkVersionCode if a newer manifest arrived while downloading.
+                var published = false
+                _state.update { current ->
+                    published = false
+                    val currentVersion = current.availableManifest?.versionCode
+                    if (currentVersion != null && currentVersion != manifest.versionCode) {
+                        current
+                    } else {
+                        published = true
+                        current.copy(
+                            phase = AppUpdatePhase.READY_TO_INSTALL,
+                            availableManifest = manifest,
+                            verifiedApkFile = finalFile,
+                            bytesDownloaded = manifest.sizeBytes,
+                            totalBytes = manifest.sizeBytes,
+                            errorKind = null,
+                            errorDetail = null,
+                        )
+                    }
+                }
+                if (published) {
+                    cleanupOldApks(keepApkName = finalFile.name)
+                    preferences.pendingApkVersionCode = manifest.versionCode
+                }
+                published
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                if (cancelFlag.get()) {
+                    return@withLock false
+                }
+                val (errorKind, detail) = when (ex) {
+                    is InsecureRedirectException -> AppUpdateErrorKind.INSECURE_REDIRECT to null
+                    is SizeMismatchException -> AppUpdateErrorKind.SIZE_MISMATCH to ex.message
+                    is ChecksumMismatchException -> AppUpdateErrorKind.CHECKSUM_MISMATCH to ex.message
+                    is PackageMismatchException -> AppUpdateErrorKind.PACKAGE_MISMATCH to ex.message
+                    else -> AppUpdateErrorKind.DOWNLOAD_FAILED to ex.message
+                }
+                _state.update { current ->
+                    val currentVersion = current.availableManifest?.versionCode
+                    if (currentVersion != null && currentVersion != manifest.versionCode) {
+                        current
+                    } else {
+                        current.copy(
+                            phase = AppUpdatePhase.ERROR,
+                            verifiedApkFile = null,
+                            bytesDownloaded = 0L,
+                            errorKind = errorKind,
+                            errorDetail = detail,
+                        )
+                    }
+                }
+                false
+            } finally {
+                response?.close()
+                if (!succeeded && partFile.exists()) {
+                    partFile.delete()
+                }
+            }
         }
     }
 
     suspend fun installVerifiedUpdate(
-        isWriteInFlight: suspend () -> Boolean = { false },
+        additionalBusyCheck: suspend () -> Boolean = { false },
     ): AppUpdateInstallOutcome {
         val current = _state.value
         val manifest = current.availableManifest ?: return AppUpdateInstallOutcome.VERIFICATION_FAILED
         val apkFile = current.verifiedApkFile ?: apkFileForVersion(manifest.versionCode)
 
-        if (isWriteInFlight()) {
+        if (activeWriteCoordinator.isBusy(additionalBusyCheck)) {
             _state.update {
                 it.copy(
                     errorKind = AppUpdateErrorKind.ACTIVE_WRITE_IN_FLIGHT,
@@ -532,16 +609,25 @@ class AppUpdateManager private constructor(
             return AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE
         }
 
-        // Re-verify canonical location, exact length, and SHA-256 right before handing off to the installer.
-        val valid = withContext(ioDispatcher) {
-            val canonicalDir = runCatching { updatesDir.canonicalFile }.getOrNull() ?: return@withContext false
-            val canonicalFile = runCatching { apkFile.canonicalFile }.getOrNull() ?: return@withContext false
-            canonicalFile.parentFile == canonicalDir &&
-                apkFile.isFile &&
-                apkFile.length() == manifest.sizeBytes &&
-                verifyFileSha256(apkFile, manifest.sha256)
+        // Re-verify canonical location, exact length, SHA-256, and package identity right before handoff.
+        val verificationFailure = withContext(ioDispatcher) {
+            val canonicalDir = runCatching { updatesDir.canonicalFile }.getOrNull()
+                ?: return@withContext AppUpdateErrorKind.CHECKSUM_MISMATCH
+            val canonicalFile = runCatching { apkFile.canonicalFile }.getOrNull()
+                ?: return@withContext AppUpdateErrorKind.CHECKSUM_MISMATCH
+            if (canonicalFile.parentFile != canonicalDir ||
+                !apkFile.isFile ||
+                apkFile.length() != manifest.sizeBytes ||
+                !verifyFileSha256(apkFile, manifest.sha256)
+            ) {
+                return@withContext AppUpdateErrorKind.CHECKSUM_MISMATCH
+            }
+            if (!installer.verifyPackageIdentity(apkFile, expectedPackageName)) {
+                return@withContext AppUpdateErrorKind.PACKAGE_MISMATCH
+            }
+            null
         }
-        if (!valid) {
+        if (verificationFailure != null) {
             withContext(ioDispatcher) {
                 if (apkFile.exists()) apkFile.delete()
             }
@@ -551,7 +637,7 @@ class AppUpdateManager private constructor(
                     phase = AppUpdatePhase.ERROR,
                     verifiedApkFile = null,
                     bytesDownloaded = 0L,
-                    errorKind = AppUpdateErrorKind.CHECKSUM_MISMATCH,
+                    errorKind = verificationFailure,
                     errorDetail = null,
                 )
             }
@@ -570,34 +656,40 @@ class AppUpdateManager private constructor(
             return AppUpdateInstallOutcome.PERMISSION_REQUIRED
         }
 
-        if (isWriteInFlight()) {
-            _state.update {
-                it.copy(
-                    errorKind = AppUpdateErrorKind.ACTIVE_WRITE_IN_FLIGHT,
-                    errorDetail = null,
-                )
-            }
-            return AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE
-        }
-
-        val launched = installer.launchPackageInstaller(apkFile)
-        if (!launched) {
-            _state.update {
-                it.copy(
-                    errorKind = AppUpdateErrorKind.INSTALLER_UNAVAILABLE,
-                    errorDetail = null,
-                )
-            }
-            return AppUpdateInstallOutcome.INSTALLER_UNAVAILABLE
-        }
-        _state.update {
-            it.copy(
-                needsInstallPermission = false,
-                errorKind = null,
-                errorDetail = null,
-            )
-        }
-        return AppUpdateInstallOutcome.LAUNCHED
+        // Atomically guard against active checkout/sync admission and launch the package installer.
+        return activeWriteCoordinator.tryRunIfIdle(
+            additionalBusyCheck = additionalBusyCheck,
+            onBusy = {
+                _state.update {
+                    it.copy(
+                        errorKind = AppUpdateErrorKind.ACTIVE_WRITE_IN_FLIGHT,
+                        errorDetail = null,
+                    )
+                }
+                AppUpdateInstallOutcome.BLOCKED_BY_ACTIVE_WRITE
+            },
+            action = {
+                val launched = installer.launchPackageInstaller(apkFile)
+                if (!launched) {
+                    _state.update {
+                        it.copy(
+                            errorKind = AppUpdateErrorKind.INSTALLER_UNAVAILABLE,
+                            errorDetail = null,
+                        )
+                    }
+                    AppUpdateInstallOutcome.INSTALLER_UNAVAILABLE
+                } else {
+                    _state.update {
+                        it.copy(
+                            needsInstallPermission = false,
+                            errorKind = null,
+                            errorDetail = null,
+                        )
+                    }
+                    AppUpdateInstallOutcome.LAUNCHED
+                }
+            },
+        )
     }
 
     private fun shouldAutoCheck(nowEpochMs: Long, lastCheckEpochMs: Long): Boolean {
@@ -615,7 +707,7 @@ class AppUpdateManager private constructor(
     private fun fetchAndValidateManifest(url: String): ManifestFetchResult {
         var response: Response? = null
         return try {
-            response = executeWithHttpsRedirects(url)
+            response = executeWithHttpsRedirects(url, cancelFlag = null)
             if (response.code == 404) {
                 return ManifestFetchResult.Failure(AppUpdateErrorKind.NOT_FOUND)
             }
@@ -644,10 +736,11 @@ class AppUpdateManager private constructor(
         }
     }
 
-    private fun executeWithHttpsRedirects(initialUrl: String): Response {
+    private fun executeWithHttpsRedirects(initialUrl: String, cancelFlag: AtomicBoolean?): Response {
         var currentUrl = initialUrl.toHttpUrlOrNull()
             ?: throw IOException("Invalid URL: $initialUrl")
         repeat(MAX_REDIRECTS + 1) { hop ->
+            if (cancelFlag?.get() == true) throw CancellationException("Download cancelled")
             if (!currentUrl.isHttps && !allowInsecureHttp) {
                 throw InsecureRedirectException("Blocked non-HTTPS URL: ${currentUrl.scheme}")
             }
@@ -659,7 +752,27 @@ class AppUpdateManager private constructor(
                 .header("Accept", "*/*")
                 .header("Accept-Encoding", "identity")
                 .build()
-            val response = okHttpClient.newCall(request).execute()
+            val call = okHttpClient.newCall(request)
+            if (cancelFlag != null) {
+                activeHttpCall = call
+                if (cancelFlag.get()) {
+                    call.cancel()
+                    activeHttpCall = null
+                    throw CancellationException("Download cancelled")
+                }
+            }
+            val response = try {
+                call.execute()
+            } catch (io: IOException) {
+                if (cancelFlag?.get() == true || call.isCanceled()) {
+                    throw CancellationException("Download cancelled", io)
+                }
+                throw io
+            } finally {
+                if (cancelFlag != null && activeHttpCall === call) {
+                    activeHttpCall = null
+                }
+            }
             if (response.code in REDIRECT_CODES) {
                 val location = response.header("Location")?.trim()
                 response.close()
@@ -690,6 +803,7 @@ class AppUpdateManager private constructor(
 
     private class SizeMismatchException(message: String) : IOException(message)
     private class ChecksumMismatchException(message: String) : IOException(message)
+    private class PackageMismatchException(message: String) : IOException(message)
 
     companion object {
         const val UPDATES_DIR_NAME = "updates"
@@ -757,6 +871,7 @@ class AppUpdateManager private constructor(
         internal fun createForTesting(
             preferences: AppUpdatePreferences,
             installer: AppUpdateInstaller,
+            activeWriteCoordinator: ActiveWriteCoordinator = ActiveWriteCoordinator(),
             isOnlineProvider: () -> Boolean,
             clock: ClockProvider,
             ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -765,10 +880,13 @@ class AppUpdateManager private constructor(
             manifestUrl: String,
             currentVersionCode: Int,
             currentVersionName: String,
+            expectedPackageName: String = "com.muhaasib.app",
+            updatesEnabled: Boolean = true,
             allowInsecureHttp: Boolean = false,
         ): AppUpdateManager = AppUpdateManager(
             preferences = preferences,
             installer = installer,
+            activeWriteCoordinator = activeWriteCoordinator,
             isOnlineProvider = isOnlineProvider,
             clock = clock,
             ioDispatcher = ioDispatcher,
@@ -777,6 +895,8 @@ class AppUpdateManager private constructor(
             manifestUrl = manifestUrl,
             currentVersionCode = currentVersionCode,
             currentVersionName = currentVersionName,
+            expectedPackageName = expectedPackageName,
+            updatesEnabled = updatesEnabled,
             allowInsecureHttp = allowInsecureHttp,
         )
     }

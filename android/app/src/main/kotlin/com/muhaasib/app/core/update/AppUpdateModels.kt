@@ -70,6 +70,7 @@ data class AppUpdateManifest(
 }
 
 enum class AppUpdateErrorKind {
+    DISABLED_FOR_DEBUG_BUILD,
     OFFLINE,
     NOT_FOUND,
     NETWORK,
@@ -77,6 +78,7 @@ enum class AppUpdateErrorKind {
     INSECURE_REDIRECT,
     CHECKSUM_MISMATCH,
     SIZE_MISMATCH,
+    PACKAGE_MISMATCH,
     DOWNLOAD_FAILED,
     ACTIVE_WRITE_IN_FLIGHT,
     INSTALLER_UNAVAILABLE,

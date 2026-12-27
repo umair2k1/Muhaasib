@@ -2010,4 +2010,6 @@
     <string name="update_error_download_failed">Update download failed. Please try again.</string>
     <string name="update_error_active_write">Finish the active checkout or sync before installing the update.</string>
     <string name="update_error_installer_unavailable">Android package installer could not be opened on this device.</string>
+    <string name="update_error_debug_disabled">In-app updates are disabled on local debug (.dev) builds.</string>
+    <string name="update_error_package_mismatch">Downloaded APK package ID does not match this app and was deleted.</string>
 </resources>

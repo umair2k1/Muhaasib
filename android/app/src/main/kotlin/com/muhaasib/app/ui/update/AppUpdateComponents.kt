@@ -51,6 +51,7 @@ internal fun formatUpdateSizeBytes(bytes: Long): String {
 
 @Composable
 internal fun localizedUpdateErrorMessage(kind: AppUpdateErrorKind?): String? = when (kind) {
+    AppUpdateErrorKind.DISABLED_FOR_DEBUG_BUILD -> stringResource(R.string.update_error_debug_disabled)
     AppUpdateErrorKind.OFFLINE -> stringResource(R.string.update_error_offline)
     AppUpdateErrorKind.NOT_FOUND -> stringResource(R.string.update_error_not_found)
     AppUpdateErrorKind.NETWORK -> stringResource(R.string.update_error_network)
@@ -58,6 +59,7 @@ internal fun localizedUpdateErrorMessage(kind: AppUpdateErrorKind?): String? = w
     AppUpdateErrorKind.INSECURE_REDIRECT -> stringResource(R.string.update_error_insecure_redirect)
     AppUpdateErrorKind.CHECKSUM_MISMATCH -> stringResource(R.string.update_error_checksum_mismatch)
     AppUpdateErrorKind.SIZE_MISMATCH -> stringResource(R.string.update_error_size_mismatch)
+    AppUpdateErrorKind.PACKAGE_MISMATCH -> stringResource(R.string.update_error_package_mismatch)
     AppUpdateErrorKind.DOWNLOAD_FAILED -> stringResource(R.string.update_error_download_failed)
     AppUpdateErrorKind.ACTIVE_WRITE_IN_FLIGHT -> stringResource(R.string.update_error_active_write)
     AppUpdateErrorKind.INSTALLER_UNAVAILABLE -> stringResource(R.string.update_error_installer_unavailable)
@@ -321,6 +323,7 @@ fun AppUpdateBottomSheet(
                         else -> {
                             Button(
                                 onClick = onStartDownload,
+                                enabled = state.phase != AppUpdatePhase.CHECKING,
                                 shape = MuhaasibShapeTokens.Pill,
                                 modifier = Modifier.heightIn(min = 48.dp),
                             ) {

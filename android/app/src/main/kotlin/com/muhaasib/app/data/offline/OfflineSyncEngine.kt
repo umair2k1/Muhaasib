@@ -24,6 +24,7 @@ import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.SessionGenerationMismatchException
 import com.muhaasib.app.core.network.safeApiCall
+import com.muhaasib.app.core.update.ActiveWriteCoordinator
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.CustomerDao
 import com.muhaasib.app.data.local.MuhaasibDatabase
@@ -77,12 +78,14 @@ class OfflineSyncEngine @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val clock: ClockProvider,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val activeWriteCoordinator: ActiveWriteCoordinator = ActiveWriteCoordinator(),
 ) {
     private val syncMutex = Mutex()
     private val _isSyncInFlight = MutableStateFlow(false)
     val isSyncInFlight: StateFlow<Boolean> = _isSyncInFlight.asStateFlow()
 
     suspend fun syncPendingOperations(forceManual: Boolean = false): SyncBatchResult = withContext(ioDispatcher) {
+        activeWriteCoordinator.withSyncRun {
         syncMutex.withLock {
             _isSyncInFlight.value = true
             try {
@@ -173,6 +176,7 @@ class OfflineSyncEngine @Inject constructor(
             } finally {
                 _isSyncInFlight.value = false
             }
+        }
         }
     }
 

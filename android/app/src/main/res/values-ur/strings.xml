@@ -2010,4 +2010,6 @@
     <string name="update_error_download_failed">اپ ڈیٹ ڈاؤن لوڈ ناکام رہا۔ براہِ کرم دوبارہ کوشش کریں۔</string>
     <string name="update_error_active_write">اپ ڈیٹ انسٹال کرنے سے پہلے جاری بلنگ یا سنک مکمل کریں۔</string>
     <string name="update_error_installer_unavailable">اس ڈیوائس پر Android پیکج انسٹالر نہیں کھولا جا سکا۔</string>
+    <string name="update_error_debug_disabled">لوکل ڈیبگ (.dev) بلڈز پر ان ایپ اپ ڈیٹس بند ہیں۔</string>
+    <string name="update_error_package_mismatch">ڈاؤن لوڈ کی گئی APK کا پیکج ID اس ایپ سے میل نہیں کھاتا اور حذف کر دی گئی۔</string>
 </resources>
