@@ -440,9 +440,9 @@ class AppUpdateManager private constructor(
     fun cancelDownload() {
         val previous = synchronized(downloadStateLock) {
             activeDownload.also { activeDownload = null }
-        }
-        val (callToCancel, alreadyPublished) = previous?.cancelToken?.cancel() ?: (null to false)
-        previous?.job?.cancel()
+        } ?: return
+        val (callToCancel, alreadyPublished) = previous.cancelToken.cancel()
+        previous.job.cancel()
         if (callToCancel != null) {
             downloadScope.launch { callToCancel.cancel() }
         }
@@ -581,19 +581,7 @@ class AppUpdateManager private constructor(
                     throw ChecksumMismatchException("APK SHA-256 checksum does not match release manifest.")
                 }
 
-                if (finalFile.exists()) {
-                    finalFile.delete()
-                }
-                if (!partFile.renameTo(finalFile)) {
-                    throw IOException("Failed to finalize downloaded APK file.")
-                }
-                if (!installer.verifyPackageIdentity(finalFile, expectedPackageName)) {
-                    finalFile.delete()
-                    throw PackageMismatchException("Downloaded APK package ID does not match $expectedPackageName.")
-                }
-                succeeded = true
-
-                // Serialize manifest check, cancellation race check, state publish, cleanup, and pendingApkVersionCode write.
+                // Serialize APK finalization, package check, manifest/cancel check, publish, cleanup, and pendingApkVersionCode.
                 publishMutex.withLock {
                     val currentVersion = _state.value.availableManifest?.versionCode
                     if (currentVersion != null && currentVersion != manifest.versionCode) {
@@ -601,6 +589,17 @@ class AppUpdateManager private constructor(
                     } else if (!cancelToken.tryPublish()) {
                         false
                     } else {
+                        if (finalFile.exists()) {
+                            finalFile.delete()
+                        }
+                        if (!partFile.renameTo(finalFile)) {
+                            throw IOException("Failed to finalize downloaded APK file.")
+                        }
+                        if (!installer.verifyPackageIdentity(finalFile, expectedPackageName)) {
+                            finalFile.delete()
+                            throw PackageMismatchException("Downloaded APK package ID does not match $expectedPackageName.")
+                        }
+                        succeeded = true
                         _state.update { current ->
                             current.copy(
                                 phase = AppUpdatePhase.READY_TO_INSTALL,

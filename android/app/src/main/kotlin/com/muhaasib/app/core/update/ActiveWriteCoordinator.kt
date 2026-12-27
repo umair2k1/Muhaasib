@@ -90,4 +90,7 @@ class ActiveWriteCoordinator @Inject constructor() {
     private fun publishState() {
         _hasActiveWork.value = activeLocalWrites > 0 || activeSyncRuns > 0
     }
+
+    internal suspend fun <T> withAdmissionLockForTesting(block: suspend () -> T): T =
+        admissionMutex.withLock { block() }
 }

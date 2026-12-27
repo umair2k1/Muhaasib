@@ -568,48 +568,98 @@ class AppUpdateTests {
         withTimeout(10_000L) {
             val coordinator = ActiveWriteCoordinator()
             val localEntered = CompletableDeferred<Unit>()
-            val holdLocal = CompletableDeferred<Unit>()
+            val syncEntered = CompletableDeferred<Unit>()
             val localJob = async(Dispatchers.IO) {
                 coordinator.withLocalWrite {
                     localEntered.complete(Unit)
-                    holdLocal.await()
+                    CompletableDeferred<Unit>().await()
                 }
             }
-            localEntered.await()
-            assertTrue(coordinator.hasActiveWork.value)
-
-            // Hold admissionMutex while cancelling localJob so the finally block hits mutex contention.
-            val lockHeld = CompletableDeferred<Unit>()
-            val releaseLock = CompletableDeferred<Unit>()
-            val contender = async(Dispatchers.IO) {
-                coordinator.tryRunIfIdle(
-                    additionalBusyCheck = {
-                        lockHeld.complete(Unit)
-                        releaseLock.await()
-                        true
-                    },
-                    onBusy = { "busy" },
-                    action = { "idle" },
-                )
-            }
-            // Release lock right after localJob cancellation triggers finally contention.
-            val syncEntered = CompletableDeferred<Unit>()
             val syncJob = async(Dispatchers.IO) {
                 coordinator.withSyncRun {
                     syncEntered.complete(Unit)
                     CompletableDeferred<Unit>().await()
                 }
             }
+            localEntered.await()
             syncEntered.await()
+            assertTrue(coordinator.hasActiveWork.value)
+
+            // Hold admissionMutex deterministically while cancelling both jobs so both finally blocks contend.
+            val lockHeld = CompletableDeferred<Unit>()
+            val releaseLock = CompletableDeferred<Unit>()
+            val lockHolder = async(Dispatchers.IO) {
+                coordinator.withAdmissionLockForTesting {
+                    lockHeld.complete(Unit)
+                    releaseLock.await()
+                }
+            }
+            lockHeld.await()
             localJob.cancel()
             syncJob.cancel()
+            // Give both cancelled coroutines a turn to suspend on admissionMutex inside finally.
+            kotlinx.coroutines.delay(50L)
             releaseLock.complete(Unit)
+            lockHolder.await()
             localJob.join()
             syncJob.join()
-            contender.await()
 
             assertFalse(coordinator.hasActiveWork.value)
             assertEquals("idle", coordinator.tryRunIfIdle(onBusy = { "busy" }, action = { "idle" }))
+        }
+    }
+
+    @Test
+    fun cancelDownload_afterJobCompletes_keepsReadyToInstallState() = runBlocking {
+        withTimeout(10_000L) {
+            val payload = "completed-apk-payload".toByteArray()
+            server.enqueue(MockResponse().setBody(manifestJson(1015, sha256 = sha256Hex(payload), sizeBytes = payload.size.toLong())))
+            server.enqueue(MockResponse().setBody(Buffer().write(payload)))
+            val manager = createManager(currentVersionCode = 1001)
+            manager.checkForUpdate(force = true)
+            manager.startDownload()!!.join()
+
+            assertEquals(AppUpdatePhase.READY_TO_INSTALL, manager.state.value.phase)
+            assertEquals("muhaasib-1015.apk", manager.state.value.verifiedApkFile?.name)
+
+            // A queued Cancel arriving after activeDownload has been cleared must not wipe READY_TO_INSTALL.
+            manager.cancelDownload()
+            assertEquals(AppUpdatePhase.READY_TO_INSTALL, manager.state.value.phase)
+            assertEquals("muhaasib-1015.apk", manager.state.value.verifiedApkFile?.name)
+            assertEquals(1015, prefs.pendingApkVersionCode)
+        }
+    }
+
+    @Test
+    fun checkForUpdate_andDownload_sameVersionFinalizationNeverLeavesDeletedReadyFile() = runBlocking {
+        withTimeout(10_000L) {
+            val payload = "same-version-apk-bytes".toByteArray()
+            val sha = sha256Hex(payload)
+            val manifestBody = manifestJson(1016, apkUrl = server.url("/v1016.apk").toString(), sha256 = sha, sizeBytes = payload.size.toLong())
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse = when {
+                    request.path.orEmpty().startsWith("/latest.json") -> MockResponse().setBody(manifestBody)
+                    request.path.orEmpty().startsWith("/v1016.apk") -> MockResponse().setBody(Buffer().write(payload))
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+            val manager = createManager(currentVersionCode = 1001)
+            manager.checkForUpdate(force = true)
+            val downloadJob = async(Dispatchers.IO) {
+                manager.downloadAndVerify(manager.state.value.availableManifest!!)
+            }
+            val checkJob = async(Dispatchers.IO) {
+                manager.checkForUpdate(force = true)
+            }
+            val downloaded = downloadJob.await()
+            checkJob.await()
+
+            assertTrue(downloaded || manager.state.value.phase == AppUpdatePhase.READY_TO_INSTALL)
+            val readyFile = manager.state.value.verifiedApkFile
+            if (manager.state.value.phase == AppUpdatePhase.READY_TO_INSTALL) {
+                assertTrue("Expected ready APK file to still exist on disk", readyFile?.isFile == true)
+                assertEquals(1016, prefs.pendingApkVersionCode)
+            }
         }
     }
 
