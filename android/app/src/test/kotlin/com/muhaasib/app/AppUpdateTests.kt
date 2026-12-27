@@ -29,15 +29,18 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okio.Buffer
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -392,6 +395,129 @@ class AppUpdateTests {
         assertEquals(AppUpdatePhase.AVAILABLE, activeManager.state.value.phase)
         assertNull(activeManager.state.value.errorKind)
         assertFalse(File(updatesDir, "muhaasib-1012.apk.part").exists())
+    }
+
+    @Test
+    fun cancelDownload_interruptsBlockedResponseBodyRead() = runBlocking {
+        withTimeout(10_000L) {
+            val bodyReadStarted = CompletableDeferred<Unit>()
+            server.enqueue(MockResponse().setBody(manifestJson(1013, sha256 = "a".repeat(64), sizeBytes = 1024L)))
+            val blockingBodyClient = AppUpdateManager.createDefaultHttpClient().newBuilder()
+                .addInterceptor { chain ->
+                    if (chain.request().url.encodedPath.endsWith(".json")) {
+                        return@addInterceptor chain.proceed(chain.request())
+                    }
+                    val call = chain.call()
+                    val source = object : okio.Source {
+                        override fun read(sink: okio.Buffer, byteCount: Long): Long {
+                            bodyReadStarted.complete(Unit)
+                            while (!call.isCanceled()) {
+                                Thread.sleep(20L)
+                            }
+                            throw java.io.IOException("Body read canceled")
+                        }
+                        override fun timeout(): okio.Timeout = okio.Timeout.NONE
+                        override fun close() = Unit
+                    }
+                    Response.Builder()
+                        .request(chain.request())
+                        .protocol(Protocol.HTTP_1_1)
+                        .code(200)
+                        .message("OK")
+                        .body(
+                            source.buffer().asResponseBody(
+                                "application/vnd.android.package-archive".toMediaType(),
+                                1024L,
+                            ),
+                        )
+                        .build()
+                }
+                .build()
+            val manager = createManager(currentVersionCode = 1001, okHttpClient = blockingBodyClient)
+            manager.checkForUpdate(force = true)
+            val job = manager.startDownload()!!
+            bodyReadStarted.await()
+            manager.cancelDownload()
+            job.join()
+            assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+            assertNull(manager.state.value.errorKind)
+            assertFalse(File(updatesDir, "muhaasib-1013.apk.part").exists())
+        }
+    }
+
+    @Test
+    fun downloadAndVerify_concurrentNewerCheckPreservesNewerApkAndPendingVersion() = runBlocking {
+        withTimeout(10_000L) {
+            val payloadOld = "older-apk-payload-1005".toByteArray()
+            val payloadNew = "newer-apk-payload-1006".toByteArray()
+            val newerApk = File(updatesDir, "muhaasib-1006.apk").apply { writeBytes(payloadNew) }
+            val shaOld = sha256Hex(payloadOld)
+            val shaNew = sha256Hex(payloadNew)
+            val manifestCalls = java.util.concurrent.atomic.AtomicInteger(0)
+            val downloadInFlight = CompletableDeferred<Unit>()
+            val allowDownloadToFinish = CompletableDeferred<Unit>()
+
+            val oldManifestJson = manifestJson(
+                1005,
+                apkUrl = server.url("/old.apk").toString(),
+                sha256 = shaOld,
+                sizeBytes = payloadOld.size.toLong(),
+            )
+            val newManifestJson = manifestJson(
+                1006,
+                apkUrl = server.url("/new.apk").toString(),
+                sha256 = shaNew,
+                sizeBytes = payloadNew.size.toLong(),
+            )
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                    val path = request.path.orEmpty()
+                    return when {
+                        path.startsWith("/latest.json") -> {
+                            val body = if (manifestCalls.incrementAndGet() == 1) oldManifestJson else newManifestJson
+                            MockResponse().setBody(body)
+                        }
+                        path.startsWith("/old.apk") -> MockResponse().setBody(Buffer().write(payloadOld))
+                        else -> MockResponse().setResponseCode(404)
+                    }
+                }
+            }
+
+            val interceptorClient = AppUpdateManager.createDefaultHttpClient().newBuilder()
+                .addInterceptor { chain ->
+                    if (chain.request().url.encodedPath.endsWith("/old.apk")) {
+                        downloadInFlight.complete(Unit)
+                        runBlocking { allowDownloadToFinish.await() }
+                    }
+                    chain.proceed(chain.request())
+                }
+                .build()
+
+            val manager = createManager(currentVersionCode = 1001, okHttpClient = interceptorClient)
+            manager.checkForUpdate(force = true)
+            assertEquals(1005, manager.state.value.availableManifest?.versionCode)
+
+            val oldDownloadJob = async(Dispatchers.IO) {
+                manager.downloadAndVerify(manager.state.value.availableManifest!!)
+            }
+            try {
+                downloadInFlight.await()
+
+                // Newer check publishes 1006 (with cached verified APK) while 1005 download is still in flight.
+                manager.checkForUpdate(force = true)
+                assertEquals(1006, manager.state.value.availableManifest?.versionCode)
+                assertEquals(AppUpdatePhase.READY_TO_INSTALL, manager.state.value.phase)
+                assertEquals(1006, prefs.pendingApkVersionCode)
+            } finally {
+                allowDownloadToFinish.complete(Unit)
+            }
+            assertFalse(oldDownloadJob.await())
+
+            assertEquals(1006, manager.state.value.availableManifest?.versionCode)
+            assertEquals(AppUpdatePhase.READY_TO_INSTALL, manager.state.value.phase)
+            assertEquals(1006, prefs.pendingApkVersionCode)
+            assertTrue(newerApk.isFile)
+        }
     }
 
     @Test

@@ -59,6 +59,13 @@ public sealed class RemoveDocumentAttachmentHandler
             .FirstOrDefaultAsync(d => d.Id == request.AttachmentId && d.TenantId == _scope.TenantId, ct)
             ?? throw new DomainException("attachment_not_found", $"Document attachment '{request.AttachmentId}' was not found.");
 
+        if (attachment.OwnerType == DocumentOwnerType.PurchaseExtractionDraft)
+        {
+            throw new DomainException(
+                "attachment_locked_by_extraction_draft",
+                "Source documents linked to OCR/AI extraction drafts are immutable for audit traceability and cannot be removed.");
+        }
+
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
         attachment.MarkRemoved(_scope.UserId, deviceId, _clock.UtcNow, request.Reason);
 

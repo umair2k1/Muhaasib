@@ -41,7 +41,7 @@ gh secret set ANDROID_KEY_PASSWORD
 
 ### Partial-Secret Safeguard
 
-- **All 4 secrets set:** `.github/workflows/android-release.yml` decodes the keystore to `$RUNNER_TEMP/muhaasib-release.jks` (`chmod 600`), computes a monotonic `versionCode = 1000 + github.run_number`, builds a signed release APK (`assembleRelease`), verifies it with `apksigner verify --print-certs`, and publishes a **version-specific immutable APK** (`muhaasib-android-v<versionCode>-<shortSha>.apk`), `SHA256SUMS.txt`, and `latest.json` (uploading `latest.json` last under a single channel-wide concurrency group, and refusing to overwrite `android-latest` with an older `versionCode`). The temporary keystore is deleted in an `if: always()` step.
+- **All 4 secrets set:** `.github/workflows/android-release.yml` decodes the keystore to `$RUNNER_TEMP/muhaasib-release.jks` (`chmod 600`), computes a monotonic `versionCode = 1000 + github.run_number`, builds a signed release APK (`assembleRelease`), verifies it with `apksigner verify --print-certs`, and publishes a **version-specific immutable APK** (`muhaasib-android-v<versionCode>-a<attempt>-<shortSha>.apk`, uploaded without `--clobber`), `SHA256SUMS.txt`, and `latest.json` (uploading `latest.json` last under a single channel-wide concurrency group, failing closed on API errors, and refusing to overwrite `android-latest` with an older `versionCode`). The temporary keystore is deleted in an `if: always()` step.
 - **0 secrets set:** The workflow emits a `::warning::` notice, falls back to building `muhaasib-android-debug.apk` + `SHA256SUMS-debug.txt`, and **does not publish `latest.json`** or overwrite a signed release's title/notes/`SHA256SUMS.txt`.
 - **1–3 secrets set:** CI fails fast immediately and Gradle's `validateReleaseSigning` task fails release builds (without blocking `assembleDebug`, unit tests, or Gradle Sync).
 
@@ -52,7 +52,7 @@ gh secret set ANDROID_KEY_PASSWORD
 Every signed CI run prints the certificate SHA-256 fingerprint via `apksigner verify --print-certs`. You can also verify locally:
 
 ```bash
-apksigner verify --print-certs muhaasib-android-v1069-0c31b6c.apk
+apksigner verify --print-certs muhaasib-android-v1069-a1-0c31b6c.apk
 ```
 
 Consecutive releases `N` and `N+1` must show the exact same `Signer #1 certificate SHA-256 digest`, and `versionCode` must strictly increase.
@@ -68,7 +68,7 @@ Consecutive releases `N` and `N+1` must show the exact same `Signer #1 certifica
 Devices currently running an old CI-built `muhaasib-android-debug.apk` (signed with an ephemeral runner debug key) cannot upgrade in-place to the new persistent signed release APK because Android strictly enforces certificate continuity.
 
 1. Ensure any pending offline outbox operations are synced before switching.
-2. Perform a **single** one-time uninstall of the old debug APK and install the first signed `muhaasib-android-v<versionCode>-<shortSha>.apk` (and approve the device once).
+2. Perform a **single** one-time uninstall of the old debug APK and install the first signed `muhaasib-android-v<versionCode>-a<attempt>-<shortSha>.apk` (and approve the device once).
 3. Every future release from `android-latest` or version tags will then upgrade **in-place** via Android's installer or the in-app updater, preserving Room/SQLCipher data, login session, offline outbox, and approved `deviceId`.
 
 ## 6. Release Manifest (`latest.json`)
@@ -81,7 +81,7 @@ Published alongside the immutable versioned APK on signed releases:
   "versionName": "0.1.69+0c31b6c",
   "commitSha": "0c31b6c2857e8576a41b58c4253d972e64b0bbca",
   "publishedAt": "2026-12-27T00:00:00Z",
-  "apkUrl": "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/muhaasib-android-v1069-0c31b6c.apk",
+  "apkUrl": "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/muhaasib-android-v1069-a1-0c31b6c.apk",
   "sha256": "<64 lowercase hex>",
   "sizeBytes": 45678901,
   "releaseNotes": "Release summary",

@@ -35,7 +35,8 @@ public record CreatePurchaseInvoiceCommand(
     string? PaymentMode = null,
     Guid? PaymentAccountId = null,
     Guid? SupplierPaymentApprovalRequestId = null,
-    string? DuplicateOverrideReason = null)
+    string? DuplicateOverrideReason = null,
+    Guid? SourceExtractionDraftId = null)
     : IRequest<PurchaseInvoiceDto>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => PermissionCatalog.PurchasesManage;
@@ -237,6 +238,13 @@ public class CreatePurchaseInvoiceHandler : IRequestHandler<CreatePurchaseInvoic
 
     public async Task<PurchaseInvoiceDto> Handle(CreatePurchaseInvoiceCommand request, CancellationToken ct)
     {
+        if (request.SourceExtractionDraftId.HasValue)
+        {
+            throw new DomainValidationException(
+                "extraction_draft_direct_post_forbidden",
+                "AI-extracted drafts cannot be posted directly. Review and confirm them via /api/purchases/extraction-drafts/{id}/confirm.");
+        }
+
         var outcome = await PurchaseInvoicePostingService.PostAsync(
             _db,
             _scope,

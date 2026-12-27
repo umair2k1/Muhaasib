@@ -16,6 +16,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Platform.BackupExport;
 using Muhaasib.Application.Platform.BackupImport;
 using Muhaasib.Api.Serialization;
+using Muhaasib.Api.Modules;
 var builder = WebApplication.CreateBuilder(args);
 QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
 
@@ -145,6 +146,9 @@ builder.Services.Configure<Muhaasib.Application.Platform.Backups.BackupOptions>(
     builder.Configuration.GetSection(Muhaasib.Application.Platform.Backups.BackupOptions.SectionName));
 builder.Services.AddSingleton<Muhaasib.Application.Platform.Backups.IBackupFailureNotifier, Muhaasib.Infrastructure.Platform.WebhookBackupFailureNotifier>();
 builder.Services.AddScoped<Muhaasib.Application.Platform.Backups.IBackupArtifactService, Muhaasib.Infrastructure.Platform.BackupArtifactService>();
+
+// Optional OCR/AI Invoice Extraction module (§21 — disabled by default in appsettings.json)
+builder.Services.AddInvoiceOcrModule(builder.Configuration);
 
 // Hangfire Background Jobs (P-905, P-906)
 builder.Services.AddHangfireConfiguration(builder.Configuration);

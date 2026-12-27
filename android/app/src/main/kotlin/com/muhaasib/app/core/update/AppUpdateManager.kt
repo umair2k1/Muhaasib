@@ -35,12 +35,48 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.coroutineContext
 
 private class InsecureRedirectException(message: String) : IOException(message)
+
+/**
+ * Coordinates cancellation and active OkHttp [Call] ownership atomically so cancelling a download
+ * cannot race against call registration and always interrupts both `execute()` and body reads.
+ */
+internal class DownloadCancellationToken {
+    private val lock = Any()
+
+    @Volatile
+    var isCancelled: Boolean = false
+        private set
+
+    private var activeCall: Call? = null
+
+    fun register(call: Call): Boolean = synchronized(lock) {
+        if (isCancelled) {
+            call.cancel()
+            false
+        } else {
+            activeCall = call
+            true
+        }
+    }
+
+    fun clear(call: Call) {
+        synchronized(lock) {
+            if (activeCall === call) {
+                activeCall = null
+            }
+        }
+    }
+
+    fun cancel(): Call? = synchronized(lock) {
+        isCancelled = true
+        activeCall
+    }
+}
 
 /**
  * Coordinates throttled update checks, HTTPS-only streaming downloads with strict byte-length,
@@ -95,16 +131,15 @@ class AppUpdateManager private constructor(
 
     private val checkMutex = Mutex()
     private val downloadMutex = Mutex()
+    // Serializes check/download state publication, cleanupOldApks, and pendingApkVersionCode writes.
+    private val publishMutex = Mutex()
     private val downloadScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
     @Volatile
     private var activeDownloadJob: Job? = null
 
     @Volatile
-    private var activeHttpCall: Call? = null
-
-    @Volatile
-    private var activeCancelFlag: AtomicBoolean? = null
+    private var activeCancelToken: DownloadCancellationToken? = null
 
     private val _state = MutableStateFlow(
         AppUpdateUiState(
@@ -130,9 +165,15 @@ class AppUpdateManager private constructor(
     }
 
     suspend fun cleanupOldApks(keepApkName: String? = null) = withContext(ioDispatcher) {
+        publishMutex.withLock {
+            cleanupOldApksLocked(keepApkName = keepApkName)
+        }
+    }
+
+    private fun cleanupOldApksLocked(keepApkName: String? = null) {
         val dir = updatesDir
-        if (!dir.exists()) return@withContext
-        val canonicalDir = runCatching { dir.canonicalFile }.getOrNull() ?: return@withContext
+        if (!dir.exists()) return
+        val canonicalDir = runCatching { dir.canonicalFile }.getOrNull() ?: return
         val entries = dir.listFiles().orEmpty()
         var activeFileStillPresent = false
         val currentTargetName = _state.value.verifiedApkFile?.name
@@ -260,63 +301,69 @@ class AppUpdateManager private constructor(
                 is ManifestFetchResult.Success -> {
                     val manifest = result.manifest
                     preferences.lastCheckEpochMs = now
-                    if (manifest.versionCode <= currentVersionCode) {
-                        cleanupOldApks(keepApkName = null)
-                        _state.update {
-                            it.copy(
-                                phase = AppUpdatePhase.UP_TO_DATE,
-                                availableManifest = null,
-                                verifiedApkFile = null,
-                                bytesDownloaded = 0L,
-                                totalBytes = 0L,
-                                isBannerDismissed = false,
-                                needsInstallPermission = false,
-                                lastCheckedEpochMs = now,
-                                errorKind = null,
-                                errorDetail = null,
-                            )
-                        }
-                    } else {
-                        preferences.clearDismissedIfOlderThan(manifest.versionCode)
-                        val dismissed = !force && preferences.dismissedVersionCode == manifest.versionCode
-                        val existingFile = apkFileForVersion(manifest.versionCode)
-                        val hasVerifiedExisting = withContext(ioDispatcher) {
+                    val existingFile = apkFileForVersion(manifest.versionCode)
+                    val hasVerifiedExisting = if (manifest.versionCode > currentVersionCode) {
+                        withContext(ioDispatcher) {
                             existingFile.isFile &&
                                 existingFile.length() == manifest.sizeBytes &&
                                 verifyFileSha256(existingFile, manifest.sha256) &&
                                 installer.verifyPackageIdentity(existingFile, expectedPackageName)
                         }
-                        if (hasVerifiedExisting) {
-                            preferences.pendingApkVersionCode = manifest.versionCode
+                    } else {
+                        false
+                    }
+                    publishMutex.withLock {
+                        if (manifest.versionCode <= currentVersionCode) {
+                            cleanupOldApksLocked(keepApkName = null)
                             _state.update {
                                 it.copy(
-                                    phase = AppUpdatePhase.READY_TO_INSTALL,
-                                    availableManifest = manifest,
-                                    verifiedApkFile = existingFile,
-                                    bytesDownloaded = manifest.sizeBytes,
-                                    totalBytes = manifest.sizeBytes,
-                                    isBannerDismissed = dismissed,
+                                    phase = AppUpdatePhase.UP_TO_DATE,
+                                    availableManifest = null,
+                                    verifiedApkFile = null,
+                                    bytesDownloaded = 0L,
+                                    totalBytes = 0L,
+                                    isBannerDismissed = false,
+                                    needsInstallPermission = false,
                                     lastCheckedEpochMs = now,
                                     errorKind = null,
                                     errorDetail = null,
                                 )
                             }
                         } else {
-                            if (existingFile.exists()) {
-                                existingFile.delete()
-                            }
-                            _state.update {
-                                it.copy(
-                                    phase = AppUpdatePhase.AVAILABLE,
-                                    availableManifest = manifest,
-                                    verifiedApkFile = null,
-                                    bytesDownloaded = 0L,
-                                    totalBytes = manifest.sizeBytes,
-                                    isBannerDismissed = dismissed,
-                                    lastCheckedEpochMs = now,
-                                    errorKind = null,
-                                    errorDetail = null,
-                                )
+                            preferences.clearDismissedIfOlderThan(manifest.versionCode)
+                            val dismissed = !force && preferences.dismissedVersionCode == manifest.versionCode
+                            if (hasVerifiedExisting) {
+                                preferences.pendingApkVersionCode = manifest.versionCode
+                                _state.update {
+                                    it.copy(
+                                        phase = AppUpdatePhase.READY_TO_INSTALL,
+                                        availableManifest = manifest,
+                                        verifiedApkFile = existingFile,
+                                        bytesDownloaded = manifest.sizeBytes,
+                                        totalBytes = manifest.sizeBytes,
+                                        isBannerDismissed = dismissed,
+                                        lastCheckedEpochMs = now,
+                                        errorKind = null,
+                                        errorDetail = null,
+                                    )
+                                }
+                            } else {
+                                if (existingFile.exists()) {
+                                    existingFile.delete()
+                                }
+                                _state.update {
+                                    it.copy(
+                                        phase = AppUpdatePhase.AVAILABLE,
+                                        availableManifest = manifest,
+                                        verifiedApkFile = null,
+                                        bytesDownloaded = 0L,
+                                        totalBytes = manifest.sizeBytes,
+                                        isBannerDismissed = dismissed,
+                                        lastCheckedEpochMs = now,
+                                        errorKind = null,
+                                        errorDetail = null,
+                                    )
+                                }
                             }
                         }
                     }
@@ -357,33 +404,32 @@ class AppUpdateManager private constructor(
         if (!updatesEnabled) return null
         val manifest = _state.value.availableManifest ?: return null
         if (activeDownloadJob?.isActive == true) return activeDownloadJob
-        val cancelFlag = AtomicBoolean(false)
+        val cancelToken = DownloadCancellationToken()
         var createdJob: Job? = null
         val job = downloadScope.launch(start = CoroutineStart.LAZY) {
             try {
-                downloadAndVerify(manifest, cancelFlag)
+                downloadAndVerify(manifest, cancelToken)
             } finally {
                 if (activeDownloadJob === createdJob) {
                     activeDownloadJob = null
                 }
-                if (activeCancelFlag === cancelFlag) {
-                    activeCancelFlag = null
+                if (activeCancelToken === cancelToken) {
+                    activeCancelToken = null
                 }
             }
         }
         createdJob = job
-        activeCancelFlag = cancelFlag
+        activeCancelToken = cancelToken
         activeDownloadJob = job
         job.start()
         return job
     }
 
     fun cancelDownload() {
-        val cancelFlag = activeCancelFlag
-        val callToCancel = activeHttpCall
+        val cancelToken = activeCancelToken
         val job = activeDownloadJob
-        cancelFlag?.set(true)
-        activeCancelFlag = null
+        val callToCancel = cancelToken?.cancel()
+        activeCancelToken = null
         activeDownloadJob = null
         job?.cancel()
         if (callToCancel != null) {
@@ -406,13 +452,13 @@ class AppUpdateManager private constructor(
 
     internal suspend fun downloadAndVerify(
         manifest: AppUpdateManifest,
-        cancelFlag: AtomicBoolean = AtomicBoolean(false),
+        cancelToken: DownloadCancellationToken = DownloadCancellationToken(),
     ): Boolean = withContext(ioDispatcher) {
         downloadMutex.withLock {
-            if (cancelFlag.get()) return@withLock false
+            if (cancelToken.isCancelled) return@withLock false
             val dir = updatesDir
             if (!dir.exists() && !dir.mkdirs()) {
-                if (!cancelFlag.get()) {
+                if (!cancelToken.isCancelled) {
                     _state.update {
                         it.copy(
                             phase = AppUpdatePhase.ERROR,
@@ -425,24 +471,24 @@ class AppUpdateManager private constructor(
             }
             val partFile = partFileForVersion(manifest.versionCode)
             val finalFile = apkFileForVersion(manifest.versionCode)
-            var canStart = false
-            _state.update { current ->
-                canStart = false
-                val currentVersion = current.availableManifest?.versionCode
+            val canStart = publishMutex.withLock {
+                val currentVersion = _state.value.availableManifest?.versionCode
                 if (currentVersion != null && currentVersion > manifest.versionCode) {
-                    current
+                    false
                 } else {
-                    canStart = true
-                    current.copy(
-                        phase = AppUpdatePhase.DOWNLOADING,
-                        availableManifest = manifest,
-                        verifiedApkFile = null,
-                        bytesDownloaded = 0L,
-                        totalBytes = manifest.sizeBytes,
-                        isBannerDismissed = false,
-                        errorKind = null,
-                        errorDetail = null,
-                    )
+                    _state.update { current ->
+                        current.copy(
+                            phase = AppUpdatePhase.DOWNLOADING,
+                            availableManifest = manifest,
+                            verifiedApkFile = null,
+                            bytesDownloaded = 0L,
+                            totalBytes = manifest.sizeBytes,
+                            isBannerDismissed = false,
+                            errorKind = null,
+                            errorDetail = null,
+                        )
+                    }
+                    true
                 }
             }
             if (!canStart) {
@@ -453,10 +499,13 @@ class AppUpdateManager private constructor(
             }
 
             var response: Response? = null
+            var activeCall: Call? = null
             var succeeded = false
             try {
-                response = executeWithHttpsRedirects(manifest.apkUrl, cancelFlag)
-                if (cancelFlag.get()) throw CancellationException("Download cancelled")
+                val fetched = executeWithHttpsRedirects(manifest.apkUrl, cancelToken)
+                response = fetched.first
+                activeCall = fetched.second
+                if (cancelToken.isCancelled) throw CancellationException("Download cancelled")
                 if (!response.isSuccessful) {
                     throw IOException("HTTP ${response.code}")
                 }
@@ -476,7 +525,7 @@ class AppUpdateManager private constructor(
                     FileOutputStream(partFile).use { output ->
                         while (true) {
                             coroutineContext.ensureActive()
-                            if (cancelFlag.get()) throw CancellationException("Download cancelled")
+                            if (cancelToken.isCancelled) throw CancellationException("Download cancelled")
                             val read = input.read(buffer)
                             if (read == -1) break
                             written += read
@@ -493,7 +542,7 @@ class AppUpdateManager private constructor(
                             if (pct != lastPercent && (now - lastUiUpdateMs >= PROGRESS_EMIT_INTERVAL_MS || pct == 100)) {
                                 lastPercent = pct
                                 lastUiUpdateMs = now
-                                if (!cancelFlag.get()) {
+                                if (!cancelToken.isCancelled) {
                                     _state.update { current ->
                                         val currentVersion = current.availableManifest?.versionCode
                                         if (currentVersion != null && currentVersion != manifest.versionCode) {
@@ -530,35 +579,32 @@ class AppUpdateManager private constructor(
                 }
                 succeeded = true
 
-                // Do not overwrite state or pendingApkVersionCode if a newer manifest arrived while downloading.
-                var published = false
-                _state.update { current ->
-                    published = false
-                    val currentVersion = current.availableManifest?.versionCode
+                // Serialize manifest check, state publish, stale APK cleanup, and pendingApkVersionCode write.
+                publishMutex.withLock {
+                    val currentVersion = _state.value.availableManifest?.versionCode
                     if (currentVersion != null && currentVersion != manifest.versionCode) {
-                        current
+                        false
                     } else {
-                        published = true
-                        current.copy(
-                            phase = AppUpdatePhase.READY_TO_INSTALL,
-                            availableManifest = manifest,
-                            verifiedApkFile = finalFile,
-                            bytesDownloaded = manifest.sizeBytes,
-                            totalBytes = manifest.sizeBytes,
-                            errorKind = null,
-                            errorDetail = null,
-                        )
+                        _state.update { current ->
+                            current.copy(
+                                phase = AppUpdatePhase.READY_TO_INSTALL,
+                                availableManifest = manifest,
+                                verifiedApkFile = finalFile,
+                                bytesDownloaded = manifest.sizeBytes,
+                                totalBytes = manifest.sizeBytes,
+                                errorKind = null,
+                                errorDetail = null,
+                            )
+                        }
+                        cleanupOldApksLocked(keepApkName = finalFile.name)
+                        preferences.pendingApkVersionCode = manifest.versionCode
+                        true
                     }
                 }
-                if (published) {
-                    cleanupOldApks(keepApkName = finalFile.name)
-                    preferences.pendingApkVersionCode = manifest.versionCode
-                }
-                published
             } catch (ce: CancellationException) {
                 throw ce
             } catch (ex: Exception) {
-                if (cancelFlag.get()) {
+                if (cancelToken.isCancelled || activeCall?.isCanceled() == true) {
                     return@withLock false
                 }
                 val (errorKind, detail) = when (ex) {
@@ -568,23 +614,26 @@ class AppUpdateManager private constructor(
                     is PackageMismatchException -> AppUpdateErrorKind.PACKAGE_MISMATCH to ex.message
                     else -> AppUpdateErrorKind.DOWNLOAD_FAILED to ex.message
                 }
-                _state.update { current ->
-                    val currentVersion = current.availableManifest?.versionCode
-                    if (currentVersion != null && currentVersion != manifest.versionCode) {
-                        current
-                    } else {
-                        current.copy(
-                            phase = AppUpdatePhase.ERROR,
-                            verifiedApkFile = null,
-                            bytesDownloaded = 0L,
-                            errorKind = errorKind,
-                            errorDetail = detail,
-                        )
+                publishMutex.withLock {
+                    val currentVersion = _state.value.availableManifest?.versionCode
+                    if (currentVersion == null || currentVersion == manifest.versionCode) {
+                        _state.update { current ->
+                            current.copy(
+                                phase = AppUpdatePhase.ERROR,
+                                verifiedApkFile = null,
+                                bytesDownloaded = 0L,
+                                errorKind = errorKind,
+                                errorDetail = detail,
+                            )
+                        }
                     }
                 }
                 false
             } finally {
                 response?.close()
+                if (activeCall != null) {
+                    cancelToken.clear(activeCall)
+                }
                 if (!succeeded && partFile.exists()) {
                     partFile.delete()
                 }
@@ -707,7 +756,7 @@ class AppUpdateManager private constructor(
     private fun fetchAndValidateManifest(url: String): ManifestFetchResult {
         var response: Response? = null
         return try {
-            response = executeWithHttpsRedirects(url, cancelFlag = null)
+            response = executeWithHttpsRedirects(url, cancelToken = null).first
             if (response.code == 404) {
                 return ManifestFetchResult.Failure(AppUpdateErrorKind.NOT_FOUND)
             }
@@ -736,11 +785,14 @@ class AppUpdateManager private constructor(
         }
     }
 
-    private fun executeWithHttpsRedirects(initialUrl: String, cancelFlag: AtomicBoolean?): Response {
+    private fun executeWithHttpsRedirects(
+        initialUrl: String,
+        cancelToken: DownloadCancellationToken?,
+    ): Pair<Response, Call?> {
         var currentUrl = initialUrl.toHttpUrlOrNull()
             ?: throw IOException("Invalid URL: $initialUrl")
         repeat(MAX_REDIRECTS + 1) { hop ->
-            if (cancelFlag?.get() == true) throw CancellationException("Download cancelled")
+            if (cancelToken?.isCancelled == true) throw CancellationException("Download cancelled")
             if (!currentUrl.isHttps && !allowInsecureHttp) {
                 throw InsecureRedirectException("Blocked non-HTTPS URL: ${currentUrl.scheme}")
             }
@@ -753,29 +805,26 @@ class AppUpdateManager private constructor(
                 .header("Accept-Encoding", "identity")
                 .build()
             val call = okHttpClient.newCall(request)
-            if (cancelFlag != null) {
-                activeHttpCall = call
-                if (cancelFlag.get()) {
-                    call.cancel()
-                    activeHttpCall = null
-                    throw CancellationException("Download cancelled")
-                }
+            if (cancelToken != null && !cancelToken.register(call)) {
+                throw CancellationException("Download cancelled")
             }
             val response = try {
                 call.execute()
             } catch (io: IOException) {
-                if (cancelFlag?.get() == true || call.isCanceled()) {
+                if (cancelToken != null) {
+                    cancelToken.clear(call)
+                }
+                if (cancelToken?.isCancelled == true || call.isCanceled()) {
                     throw CancellationException("Download cancelled", io)
                 }
                 throw io
-            } finally {
-                if (cancelFlag != null && activeHttpCall === call) {
-                    activeHttpCall = null
-                }
             }
             if (response.code in REDIRECT_CODES) {
                 val location = response.header("Location")?.trim()
                 response.close()
+                if (cancelToken != null) {
+                    cancelToken.clear(call)
+                }
                 if (location.isNullOrEmpty()) {
                     throw IOException("Redirect response missing Location header.")
                 }
@@ -789,7 +838,8 @@ class AppUpdateManager private constructor(
                 }
                 currentUrl = resolved
             } else {
-                return response
+                // Keep the call registered on cancelToken until the caller closes the response body.
+                return response to if (cancelToken != null) call else null
             }
         }
         throw IOException("Too many redirects while downloading update.")

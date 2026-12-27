@@ -45,6 +45,7 @@ CLASSIFICATION: dict[str, tuple[str, str]] = {
     "Expenses": ("daily-shop", "wave-a"),
     # Wave B — Stock Movement & Suppliers
     "Categories": ("owner-setup", "wave-b"),
+    "InvoiceExtractionDrafts": ("daily-shop", "wave-b"),
     "Purchases": ("daily-shop", "wave-b"),
     "SupplierReturns": ("daily-shop", "wave-b"),
     "Suppliers": ("daily-shop", "wave-b"),

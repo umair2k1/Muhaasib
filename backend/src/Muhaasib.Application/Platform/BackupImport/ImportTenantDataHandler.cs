@@ -332,6 +332,15 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var supplierDtos = DeserializeTable<BackupSupplierDto>(request.Backup.Suppliers);
         var importBatchDtos = DeserializeTable<BackupImportBatchDto>(request.Backup.ImportBatches);
         var purchaseInvoiceDtos = DeserializeTable<BackupPurchaseInvoiceDto>(request.Backup.PurchaseInvoices);
+        if (!TryDeserializeTable<BackupPurchaseExtractionDraftDto>(
+                request.Backup.PurchaseExtractionDrafts,
+                out var purchaseExtractionDraftDtos,
+                out var extractionDraftParseError,
+                errorCode: "invalid_backup_data",
+                tableLabel: "Purchase extraction draft rows"))
+        {
+            return new ImportResultDto(false, new(), extractionDraftParseError);
+        }
         var hasExplicitPurchaseInvoices = request.Backup.PurchaseInvoices is not null;
         var purchaseDtos = DeserializeTable<BackupPurchaseDto>(request.Backup.Purchases);
         var imeiDtos = DeserializeTable<BackupInventoryImeiDto>(request.Backup.InventoryImeis);
@@ -2462,6 +2471,20 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         }
 
         var importedPurchaseInvoiceIds = purchaseInvoiceDtos.Select(pi => pi.Id).ToHashSet();
+        var importedExtractionDraftIds = purchaseExtractionDraftDtos.Select(d => d.Id).ToHashSet();
+        var importedDocumentAttachmentIds = orderedDocumentAttachments.Select(d => d.Id).ToHashSet();
+        if (purchaseExtractionDraftDtos.Any(d =>
+                !importedBranchIds.Contains(d.BranchId)
+                || !importedDocumentAttachmentIds.Contains(d.SourceAttachmentId)))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Purchase extraction draft references a branch or source document attachment outside the restored tenant.");
+        }
+        if (purchaseInvoiceDtos.Any(pi =>
+                (pi.SourceExtractionDraftId.HasValue && !importedExtractionDraftIds.Contains(pi.SourceExtractionDraftId.Value))
+                || (pi.SourceAttachmentId.HasValue && !importedDocumentAttachmentIds.Contains(pi.SourceAttachmentId.Value))))
+        {
+            return new ImportResultDto(false, new(), "invalid_backup_reference: Purchase invoice references an extraction draft or source attachment outside the restored tenant.");
+        }
         if (hasExplicitPurchaseInvoices
             && purchaseDtos.Any(p => p.PurchaseInvoiceId.HasValue && !importedPurchaseInvoiceIds.Contains(p.PurchaseInvoiceId.Value)))
         {
@@ -2495,6 +2518,7 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         if (orderedDocumentAttachments.Any(d => d.OwnerType switch
             {
                 DocumentOwnerType.Purchase => !importedPurchaseInvoiceIds.Contains(d.OwnerId) && !snapshotIds.Purchases.Contains(d.OwnerId),
+                DocumentOwnerType.PurchaseExtractionDraft => !importedExtractionDraftIds.Contains(d.OwnerId),
                 DocumentOwnerType.Expense => !snapshotIds.Expenses.Contains(d.OwnerId),
                 DocumentOwnerType.SaleInvoice => !snapshotIds.Sales.Contains(d.OwnerId),
                 DocumentOwnerType.SupplierReturn => !snapshotIds.SupplierReturns.Contains(d.OwnerId),
@@ -2987,6 +3011,42 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["import_batches"] = importBatchEntities.Count;
         }
 
+        // DocumentAttachments (must precede PurchaseExtractionDrafts due to source_attachment_id FK)
+        if (orderedDocumentAttachments.Count > 0)
+        {
+            await _db.Set<DocumentAttachment>().AddRangeAsync(orderedDocumentAttachments, ct);
+            counts["document_attachments"] = orderedDocumentAttachments.Count;
+        }
+
+        // PurchaseExtractionDrafts (must precede PurchaseInvoices due to source_extraction_draft_id FK)
+        if (purchaseExtractionDraftDtos.Count > 0)
+        {
+            var draftEntities = new List<PurchaseExtractionDraft>(purchaseExtractionDraftDtos.Count);
+            foreach (var d in purchaseExtractionDraftDtos)
+            {
+                try
+                {
+                    draftEntities.Add(PurchaseExtractionDraft.Rehydrate(
+                        d.Id, d.TenantId, d.BranchId, d.SourceAttachmentId,
+                        d.ExtractionSource, d.ExtractionEngine, d.ExtractionEngineVersion, d.OnDeviceProcessed,
+                        d.Status, d.ExtractedPayloadJson, d.ReviewedPayloadJson, d.RawOcrText,
+                        d.SupplierInvoiceNo, d.SupplierName, d.PurchaseDate,
+                        d.LineCount, d.UncertainLineCount, d.UnmatchedLineCount,
+                        d.HasUncertainMatches, d.AllUncertainLinesResolved, d.ComputedTotalAmount,
+                        d.CreatedByUserId, d.CreatedByDeviceId, d.OperationId, d.CreatedAt,
+                        d.ReviewedByUserId, d.ReviewedByDeviceId, d.ReviewedAt,
+                        d.ConfirmedByUserId, d.ConfirmedByDeviceId, d.ConfirmedAt, d.PostedPurchaseInvoiceId,
+                        d.RejectedByUserId, d.RejectedByDeviceId, d.RejectedAt, d.RejectionReason));
+                }
+                catch (DomainValidationException ex)
+                {
+                    return new ImportResultDto(false, new(), $"{ex.Code}: {ex.Message}");
+                }
+            }
+            await _db.Set<PurchaseExtractionDraft>().AddRangeAsync(draftEntities, ct);
+            counts["purchase_extraction_drafts"] = draftEntities.Count;
+        }
+
         // PurchaseInvoices (inserted before Purchases to satisfy purchases.purchase_invoice_id FK; synthesize for legacy backups)
         if (hasExplicitPurchaseInvoices && purchaseInvoiceDtos.Count > 0)
         {
@@ -3004,7 +3064,8 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 pi.SupplierPaymentApprovalRequestId,
                 pi.ReclassifiedByUserId, pi.ReclassifiedAt, pi.ReclassificationReason,
                 pi.DuplicateOverrideByUserId, pi.DuplicateOverrideAt, pi.DuplicateOverrideReason,
-                pi.CreatedBy, pi.CreatedAt, pi.DeviceId, pi.OperationId
+                pi.CreatedBy, pi.CreatedAt, pi.DeviceId, pi.OperationId,
+                pi.SourceExtractionDraftId, pi.SourceAttachmentId
             )).ToList();
             await _db.Set<PurchaseInvoice>().AddRangeAsync(invoiceEntities, ct);
             counts["purchase_invoices"] = invoiceEntities.Count;
@@ -3768,13 +3829,6 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         {
             await _db.Set<PaymentVerification>().AddRangeAsync(paymentVerificationEntities, ct);
             counts["payment_verifications"] = paymentVerificationEntities.Count;
-        }
-
-        // DocumentAttachments (depends on Branches, Users, and self-referencing replacement links)
-        if (orderedDocumentAttachments.Count > 0)
-        {
-            await _db.Set<DocumentAttachment>().AddRangeAsync(orderedDocumentAttachments, ct);
-            counts["document_attachments"] = orderedDocumentAttachments.Count;
         }
 
         await _db.SaveChangesAsync(ct);

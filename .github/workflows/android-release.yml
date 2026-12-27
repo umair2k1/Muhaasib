@@ -51,6 +51,7 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -71,9 +72,11 @@ jobs:
           target_sha = os.environ["TARGET_SHA"].strip()
           short_sha = target_sha[:7]
           run_number = int(os.environ["RUN_NUMBER"])
+          run_attempt = int(os.environ["RUN_ATTEMPT"])
           # Offset above 1000 so CI releases always supersede default local dev versionCode=1.
           version_code = 1000 + run_number
-          apk_asset_name = f"muhaasib-android-v{version_code}-{short_sha}.apk"
+          # Include run_attempt so reruns of the same run_number never collide on an immutable APK asset name.
+          apk_asset_name = f"muhaasib-android-v{version_code}-a{run_attempt}-{short_sha}.apk"
 
           ref_type = os.environ["REF_TYPE"].strip()
           ref_name = os.environ["REF_NAME"].strip()
@@ -225,6 +228,7 @@ jobs:
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
           SIGNED: ${{ steps.meta.outputs.signed }}
           TARGET_SHA: ${{ steps.meta.outputs.target_sha }}
           SHORT_SHA: ${{ steps.meta.outputs.short_sha }}
@@ -246,8 +250,9 @@ jobs:
               else
                 gh release edit "$tag" --tag "$tag" --title "$title" --notes "$notes"
               fi
-              # Upload APK and checksum first so latest.json never references an unuploaded asset.
-              gh release upload "$tag" "$apk_file" dist/SHA256SUMS.txt --clobber
+              # Upload immutable APK without --clobber first, then mutable checksum and latest.json last.
+              gh release upload "$tag" "$apk_file"
+              gh release upload "$tag" dist/SHA256SUMS.txt --clobber
               gh release upload "$tag" dist/latest.json --clobber
             else
               if [ -n "$prerelease_flag" ]; then
@@ -268,11 +273,36 @@ jobs:
             local prev_dir="$RUNNER_TEMP/prev-latest"
             rm -rf "$prev_dir"
             mkdir -p "$prev_dir"
-            if ! gh release view "android-latest" >/dev/null 2>&1; then
+            local check_rc=0
+            python3 - <<'PY' || check_rc=$?
+          import json
+          import os
+          import subprocess
+          import sys
+
+          repo = os.environ["REPO"]
+          proc = subprocess.run(
+              ["gh", "api", f"repos/{repo}/releases/tags/android-latest"],
+              capture_output=True,
+              text=True,
+          )
+          if proc.returncode != 0:
+              combined = f"{proc.stdout}\n{proc.stderr}"
+              # Allow publishing only when GitHub explicitly confirms the release does not exist (HTTP 404).
+              if "HTTP 404" in combined or "Not Found" in combined:
+                  sys.exit(20)
+              raise SystemExit(f"Failed to query android-latest release (fail-closed): {combined.strip()}")
+          release = json.loads(proc.stdout)
+          assets = [a.get("name", "") for a in release.get("assets", [])]
+          if "latest.json" not in assets:
+              sys.exit(20)
+          sys.exit(0)
+          PY
+            if [ "$check_rc" -eq 20 ]; then
               return 0
             fi
-            if ! gh release view "android-latest" --json assets --jq '.assets[].name' | grep -qx "latest.json"; then
-              return 0
+            if [ "$check_rc" -ne 0 ]; then
+              exit "$check_rc"
             fi
             gh release download "android-latest" -p "latest.json" -D "$prev_dir"
             python3 - <<'PY'

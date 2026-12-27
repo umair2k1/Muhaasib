@@ -71,7 +71,9 @@ public record PurchaseInvoiceSummaryDto(
     Guid? DuplicateOverrideByUserId,
     string? DuplicateOverrideReason,
     DateTimeOffset CreatedAt,
-    uint RowVersion);
+    uint RowVersion,
+    Guid? SourceExtractionDraftId = null,
+    Guid? SourceAttachmentId = null);
 
 public record PurchaseInvoiceDto(
     Guid Id,
@@ -122,4 +124,6 @@ public record PurchaseInvoiceDto(
     Guid CreatedBy,
     DateTimeOffset CreatedAt,
     uint RowVersion,
-    IReadOnlyList<PurchaseInvoiceLineDto> Lines);
+    IReadOnlyList<PurchaseInvoiceLineDto> Lines,
+    Guid? SourceExtractionDraftId = null,
+    Guid? SourceAttachmentId = null);

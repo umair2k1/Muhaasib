@@ -376,7 +376,7 @@
       "slug": "ocr-ai-invoice-extraction-later-phase",
       "depends_on": [16, 27],
       "blocked_by_human": [],
-      "later_phase": true,
+      "later_phase": false,
       "profiles": ["backend", "android"]
     },
     "82": {

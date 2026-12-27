@@ -27,7 +27,8 @@ class IssueGraphTests(unittest.TestCase):
         # O-01/O-02 unblocked with owner's interim defaults (see DECISIONS.md; CA review before filing).
         self.assertEqual(nodes[7].blocked_by_human, ())
         self.assertEqual(nodes[18].blocked_by_human, ())
-        self.assertTrue(nodes[35].later_phase)
+        # #35 opened under explicit 2026-12-27 Go decision (on-device, human-confirmed, removable module).
+        self.assertFalse(nodes[35].later_phase)
 
     def test_active_issues_exclude_frontend_profile(self) -> None:
         _, nodes = dev.load_issue_graph()
