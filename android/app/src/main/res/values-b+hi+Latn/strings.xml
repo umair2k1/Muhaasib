@@ -126,6 +126,17 @@
     <string name="inventory_field_sell_price">Base Sell Price *</string>
     <string name="inventory_field_branch_override">Dukaan Rate Override (%1$s, optional)</string>
     <string name="inventory_field_description">Description (optional)</string>
+    <string name="inventory_uom_section">Unit aur Quantity</string>
+    <string name="inventory_field_base_unit">Base Unit *</string>
+    <string name="inventory_uom_metric_hint">Auto conversion available: %1$s</string>
+    <string name="inventory_field_allow_decimal_qty">Decimal quantity allow karein (jaise 0.5 kg)</string>
+    <string name="inventory_uom_serialized_hint">Serialized items mein sirf poori sankhya (whole number) allow hai.</string>
+    <string name="inventory_field_secondary_unit">Doosri Unit (optional)</string>
+    <string name="inventory_uom_none">Koi nahi</string>
+    <string name="inventory_field_secondary_factor">1 %1$s = kitne %2$s? *</string>
+    <string name="inventory_uom_factor_preview">1 %1$s = %2$s %3$s</string>
+    <string name="inventory_unit_badge">Unit: %1$s</string>
+    <string name="inventory_decimals_allowed_short">Decimal</string>
     <string name="inventory_stock_in_branch">Dukaan / Godown *</string>
     <string name="inventory_stock_in_product">Product *</string>
     <string name="inventory_stock_in_qty">Quantity *</string>

@@ -126,6 +126,17 @@
     <string name="inventory_field_sell_price">बिक्री मूल्य *</string>
     <string name="inventory_field_branch_override">शाखा मूल्य (%1$s, वैकल्पिक)</string>
     <string name="inventory_field_description">विवरण (वैकल्पिक)</string>
+    <string name="inventory_uom_section">इकाई और मात्रा</string>
+    <string name="inventory_field_base_unit">मुख्य इकाई *</string>
+    <string name="inventory_uom_metric_hint">स्वचालित रूपांतरण उपलब्ध: %1$s</string>
+    <string name="inventory_field_allow_decimal_qty">दशमलव मात्रा की अनुमति दें (जैसे 0.5 kg)</string>
+    <string name="inventory_uom_serialized_hint">सीरियल नंबर वाले उत्पादों में केवल पूर्ण संख्या की अनुमति है।</string>
+    <string name="inventory_field_secondary_unit">दूसरी इकाई (वैकल्पिक)</string>
+    <string name="inventory_uom_none">कोई नहीं</string>
+    <string name="inventory_field_secondary_factor">1 %1$s कितने %2$s के बराबर है? *</string>
+    <string name="inventory_uom_factor_preview">1 %1$s = %2$s %3$s</string>
+    <string name="inventory_unit_badge">इकाई: %1$s</string>
+    <string name="inventory_decimals_allowed_short">दशमलव</string>
     <string name="inventory_stock_in_branch">दुकान / गोदाम *</string>
     <string name="inventory_stock_in_product">उत्पाद *</string>
     <string name="inventory_stock_in_qty">मात्रा *</string>

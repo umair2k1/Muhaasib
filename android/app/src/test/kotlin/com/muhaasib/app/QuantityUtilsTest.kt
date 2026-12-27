@@ -70,4 +70,15 @@ class QuantityUtilsTest {
         assertEquals("1.5 kg", QuantityUtils.format(BigDecimal("1.500"), "kg"))
         assertEquals("2 pcs", QuantityUtils.format(BigDecimal("2.000"), "pcs"))
     }
+
+    @Test
+    fun `metricFactor returns expected built-in conversions`() {
+        assertEquals(0, QuantityUtils.metricFactor("g", "kg")!!.compareTo(BigDecimal("0.001")))
+        assertEquals(0, QuantityUtils.metricFactor("kg", "g")!!.compareTo(BigDecimal("1000")))
+        assertEquals(0, QuantityUtils.metricFactor("ml", "L")!!.compareTo(BigDecimal("0.001")))
+        assertEquals(0, QuantityUtils.metricFactor("cm", "m")!!.compareTo(BigDecimal("0.01")))
+        assertEquals(0, QuantityUtils.metricFactor("kg", "kg")!!.compareTo(BigDecimal.ONE))
+        assertNull(QuantityUtils.metricFactor("bag", "kg"))
+        assertNull(QuantityUtils.metricFactor("unknown", "kg"))
+    }
 }

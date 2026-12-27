@@ -126,6 +126,17 @@
     <string name="inventory_field_sell_price">Base Sell Price *</string>
     <string name="inventory_field_branch_override">Branch Price Override (%1$s, optional)</string>
     <string name="inventory_field_description">Description (optional)</string>
+    <string name="inventory_uom_section">Unit &amp; Quantity</string>
+    <string name="inventory_field_base_unit">Base Unit *</string>
+    <string name="inventory_uom_metric_hint">Built-in conversion available: %1$s</string>
+    <string name="inventory_field_allow_decimal_qty">Allow decimal quantities (e.g. 0.5 kg)</string>
+    <string name="inventory_uom_serialized_hint">Serialized items must use whole-number quantities.</string>
+    <string name="inventory_field_secondary_unit">Secondary Unit (optional)</string>
+    <string name="inventory_uom_none">None</string>
+    <string name="inventory_field_secondary_factor">1 %1$s equals how many %2$s? *</string>
+    <string name="inventory_uom_factor_preview">1 %1$s = %2$s %3$s</string>
+    <string name="inventory_unit_badge">Unit: %1$s</string>
+    <string name="inventory_decimals_allowed_short">Decimals</string>
     <string name="inventory_stock_in_branch">Branch / Godown *</string>
     <string name="inventory_stock_in_product">Product *</string>
     <string name="inventory_stock_in_qty">Quantity *</string>

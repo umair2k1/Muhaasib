@@ -126,6 +126,17 @@
     <string name="inventory_field_sell_price">بنیادی قیمت فروخت *</string>
     <string name="inventory_field_branch_override">برانچ قیمت (%1$s، اختیاری)</string>
     <string name="inventory_field_description">تفصیل (اختیاری)</string>
+    <string name="inventory_uom_section">اکائی اور مقدار</string>
+    <string name="inventory_field_base_unit">بنیادی اکائی *</string>
+    <string name="inventory_uom_metric_hint">خودکار تبدیلی دستیاب ہے: %1$s</string>
+    <string name="inventory_field_allow_decimal_qty">اعشاریہ مقدار کی اجازت دیں (مثلاً 0.5 kg)</string>
+    <string name="inventory_uom_serialized_hint">سیریل نمبر والے آئٹمز کے لیے صرف مکمل عدد کی اجازت ہے۔</string>
+    <string name="inventory_field_secondary_unit">دوسری اکائی (اختیاری)</string>
+    <string name="inventory_uom_none">کوئی نہیں</string>
+    <string name="inventory_field_secondary_factor">1 %1$s کتنے %2$s کے برابر ہے؟ *</string>
+    <string name="inventory_uom_factor_preview">1 %1$s = %2$s %3$s</string>
+    <string name="inventory_unit_badge">اکائی: %1$s</string>
+    <string name="inventory_decimals_allowed_short">اعشاریہ</string>
     <string name="inventory_stock_in_branch">دکان / گودام *</string>
     <string name="inventory_stock_in_product">آئٹم *</string>
     <string name="inventory_stock_in_qty">تعداد *</string>

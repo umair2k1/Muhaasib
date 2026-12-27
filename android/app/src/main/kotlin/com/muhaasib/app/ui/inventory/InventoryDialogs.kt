@@ -53,6 +53,7 @@ import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.CategoryDto
 import com.muhaasib.app.api.generated.models.ProductDto
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.uom.QuantityUtils
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.ProductCacheEntity
 import com.muhaasib.app.data.repository.CategoryAttributeDataTypes
@@ -267,6 +268,11 @@ internal fun ProductEditorDialog(
         description: String?,
         categoryId: String?,
         attributeValues: Map<String, String>?,
+        unitOfMeasure: String,
+        allowDecimalQty: Boolean,
+        secondaryUnitOfMeasure: String?,
+        secondaryToBaseFactorText: String,
+        clearSecondaryUnit: Boolean,
     ) -> Unit,
 ) {
     var name by remember(editingProduct) { mutableStateOf(editingProduct?.name.orEmpty()) }
@@ -279,6 +285,24 @@ internal fun ProductEditorDialog(
         )
     }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
+    var unitOfMeasure by remember(editingProduct) {
+        mutableStateOf(QuantityUtils.normalizeUnit(editingProduct?.unitOfMeasure))
+    }
+    var baseUnitMenuExpanded by remember { mutableStateOf(false) }
+    var allowDecimalQty by remember(editingProduct) {
+        mutableStateOf(editingProduct?.allowDecimalQty ?: false)
+    }
+    var secondaryUnit by remember(editingProduct) {
+        mutableStateOf(QuantityUtils.tryNormalizeUnit(editingProduct?.secondaryUnitOfMeasure))
+    }
+    var secondaryUnitMenuExpanded by remember { mutableStateOf(false) }
+    var secondaryFactorText by remember(editingProduct) {
+        mutableStateOf(editingProduct?.secondaryToBaseFactor?.let { QuantityUtils.format(it) }.orEmpty())
+    }
+    var isSerialized by remember(editingProduct) { mutableStateOf(false) }
+    var hadSecondaryUnit by remember(editingProduct) {
+        mutableStateOf(!editingProduct?.secondaryUnitOfMeasure.isNullOrBlank())
+    }
     val attributeValues = remember(editingProduct) { mutableStateMapOf<String, String>() }
     var detailApplied by remember(editingProduct) { mutableStateOf(false) }
 
@@ -291,6 +315,14 @@ internal fun ProductEditorDialog(
             editingProductDetail.attributeValues?.forEach { (k, v) ->
                 attributeValues[k] = v
             }
+            editingProductDetail.unitOfMeasure?.let { unitOfMeasure = QuantityUtils.normalizeUnit(it) }
+            val serialized = editingProductDetail.isSerialized == true
+            isSerialized = serialized
+            allowDecimalQty = if (serialized) false else (editingProductDetail.allowDecimalQty ?: allowDecimalQty)
+            val detailSecondary = QuantityUtils.tryNormalizeUnit(editingProductDetail.secondaryUnitOfMeasure)
+            secondaryUnit = detailSecondary
+            hadSecondaryUnit = hadSecondaryUnit || detailSecondary != null
+            secondaryFactorText = editingProductDetail.secondaryToBaseFactor?.let { QuantityUtils.format(it) }.orEmpty()
         }
     }
 
@@ -538,6 +570,164 @@ internal fun ProductEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                Text(
+                    text = stringResource(R.string.inventory_uom_section),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = unitOfMeasure,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(stringResource(R.string.inventory_field_base_unit)) },
+                        trailingIcon = {
+                            IconButton(onClick = { baseUnitMenuExpanded = true }) {
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = stringResource(
+                                        R.string.action_show_options_format,
+                                        stringResource(R.string.inventory_field_base_unit),
+                                    ),
+                                )
+                            }
+                        },
+                        supportingText = QuantityUtils.metricCounterpart(unitOfMeasure)?.let { counterpart ->
+                            {
+                                Text(stringResource(R.string.inventory_uom_metric_hint, counterpart))
+                            }
+                        },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DropdownMenu(
+                        expanded = baseUnitMenuExpanded,
+                        onDismissRequest = { baseUnitMenuExpanded = false },
+                    ) {
+                        QuantityUtils.ALL_UNITS.forEach { unit ->
+                            DropdownMenuItem(
+                                text = { Text(unit) },
+                                onClick = {
+                                    baseUnitMenuExpanded = false
+                                    unitOfMeasure = unit
+                                    val sec = secondaryUnit
+                                    if (sec == unit) {
+                                        secondaryUnit = null
+                                        secondaryFactorText = ""
+                                    } else if (sec != null) {
+                                        QuantityUtils.metricFactor(sec, unit)?.let { fixed ->
+                                            secondaryFactorText = QuantityUtils.format(fixed)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.inventory_field_allow_decimal_qty),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                    )
+                    Switch(
+                        checked = !isSerialized && allowDecimalQty,
+                        onCheckedChange = { allowDecimalQty = it },
+                        enabled = !isSerialized,
+                    )
+                }
+                if (isSerialized) {
+                    Text(
+                        text = stringResource(R.string.inventory_uom_serialized_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = secondaryUnit ?: stringResource(R.string.inventory_uom_none),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(stringResource(R.string.inventory_field_secondary_unit)) },
+                        trailingIcon = {
+                            IconButton(onClick = { secondaryUnitMenuExpanded = true }) {
+                                Icon(
+                                    Icons.Default.ArrowDropDown,
+                                    contentDescription = stringResource(
+                                        R.string.action_show_options_format,
+                                        stringResource(R.string.inventory_field_secondary_unit),
+                                    ),
+                                )
+                            }
+                        },
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    DropdownMenu(
+                        expanded = secondaryUnitMenuExpanded,
+                        onDismissRequest = { secondaryUnitMenuExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.inventory_uom_none)) },
+                            onClick = {
+                                secondaryUnitMenuExpanded = false
+                                secondaryUnit = null
+                                secondaryFactorText = ""
+                            },
+                        )
+                        QuantityUtils.ALL_UNITS.filter { it != unitOfMeasure }.forEach { unit ->
+                            DropdownMenuItem(
+                                text = { Text(unit) },
+                                onClick = {
+                                    secondaryUnitMenuExpanded = false
+                                    secondaryUnit = unit
+                                    val fixedMetric = QuantityUtils.metricFactor(unit, unitOfMeasure)
+                                    secondaryFactorText = if (fixedMetric != null) {
+                                        QuantityUtils.format(fixedMetric)
+                                    } else {
+                                        ""
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                secondaryUnit?.let { secUnit ->
+                    val fixedMetric = QuantityUtils.metricFactor(secUnit, unitOfMeasure)
+                    val parsedPreviewFactor = QuantityUtils.parseDecimal(secondaryFactorText)
+                    OutlinedTextField(
+                        value = secondaryFactorText,
+                        onValueChange = { if (fixedMetric == null) secondaryFactorText = it },
+                        readOnly = fixedMetric != null,
+                        label = {
+                            Text(stringResource(R.string.inventory_field_secondary_factor, secUnit, unitOfMeasure))
+                        },
+                        supportingText = parsedPreviewFactor?.let { factor ->
+                            {
+                                Text(
+                                    stringResource(
+                                        R.string.inventory_uom_factor_preview,
+                                        secUnit,
+                                        QuantityUtils.format(factor),
+                                        unitOfMeasure,
+                                    ),
+                                )
+                            }
+                        },
+                        textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
@@ -569,6 +759,11 @@ internal fun ProductEditorDialog(
                         } else {
                             null
                         },
+                        unitOfMeasure,
+                        !isSerialized && allowDecimalQty,
+                        secondaryUnit,
+                        if (secondaryUnit != null) secondaryFactorText else "",
+                        editingProduct != null && secondaryUnit == null && hadSecondaryUnit,
                     )
                 },
                 enabled = !isSubmitting && !isLoadingDetail,
@@ -715,6 +910,9 @@ internal fun StockInDialog(
                         value = qty,
                         onValueChange = { qty = it },
                         label = { Text(stringResource(R.string.inventory_stock_in_qty)) },
+                        suffix = selectedProduct?.unitOfMeasure?.takeIf { it.isNotBlank() }?.let { unit ->
+                            { Text(unit) }
+                        },
                         textStyle = MaterialTheme.typography.bodyLarge.withTabularNumerals(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,

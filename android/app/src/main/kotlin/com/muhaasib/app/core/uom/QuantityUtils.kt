@@ -66,6 +66,13 @@ object QuantityUtils {
         else -> null
     }
 
+    fun metricFactor(fromUnit: String, toUnit: String): BigDecimal? {
+        val from = tryNormalizeUnit(fromUnit) ?: return null
+        val to = tryNormalizeUnit(toUnit) ?: return null
+        if (from == to) return BigDecimal.ONE
+        return metricFactors[from to to]
+    }
+
     fun allowedUnits(uom: EffectiveUom): List<String> {
         val base = normalizeUnit(uom.baseUnit)
         val result = mutableListOf(base)

@@ -552,6 +552,11 @@ class InventoryViewModel @Inject constructor(
         description: String?,
         categoryId: String? = null,
         attributeValues: Map<String, String>? = null,
+        unitOfMeasure: String? = null,
+        allowDecimalQty: Boolean? = null,
+        secondaryUnitOfMeasure: String? = null,
+        secondaryToBaseFactorText: String = "",
+        clearSecondaryUnit: Boolean = false,
     ) {
         if (!uiState.value.canManageInventory) {
             actionError.value = ApiError(
@@ -592,6 +597,84 @@ class InventoryViewModel @Inject constructor(
             return
         }
 
+        val detailForProduct = categoryManagement.value.editingProductDetail
+            ?.takeIf { editingProductId != null && it.id == editingProductId }
+        val cachedForProduct = editingProductId?.let { id ->
+            uiState.value.products.firstOrNull { it.id == id }
+        }
+        val normalizedBaseUnit = when {
+            unitOfMeasure.isNullOrBlank() -> null
+            else -> com.muhaasib.app.core.uom.QuantityUtils.tryNormalizeUnit(unitOfMeasure) ?: run {
+                actionError.value = ApiError(
+                    code = "invalid_unit_of_measure",
+                    message = "Unsupported unit of measure '${unitOfMeasure.trim()}'.",
+                )
+                return
+            }
+        }
+        val effectiveBaseUnit = normalizedBaseUnit
+            ?: detailForProduct?.unitOfMeasure?.let { com.muhaasib.app.core.uom.QuantityUtils.tryNormalizeUnit(it) }
+            ?: cachedForProduct?.unitOfMeasure?.let { com.muhaasib.app.core.uom.QuantityUtils.tryNormalizeUnit(it) }
+            ?: com.muhaasib.app.core.uom.QuantityUtils.DEFAULT_UNIT
+        val effectiveAllowDecimal = allowDecimalQty
+            ?: detailForProduct?.allowDecimalQty
+            ?: cachedForProduct?.allowDecimalQty
+            ?: false
+        if (detailForProduct?.isSerialized == true && effectiveAllowDecimal) {
+            actionError.value = ApiError(
+                code = "serialized_product_decimal_not_allowed",
+                message = "Serialized products cannot allow decimal quantities.",
+            )
+            return
+        }
+
+        val trimmedSecondaryUnit = secondaryUnitOfMeasure?.trim().orEmpty()
+        val trimmedFactor = secondaryToBaseFactorText.trim()
+        var validatedSecondaryUnit: String? = null
+        var validatedSecondaryFactor: BigDecimal? = null
+        if (!clearSecondaryUnit && (trimmedSecondaryUnit.isNotEmpty() || trimmedFactor.isNotEmpty())) {
+            if (trimmedSecondaryUnit.isEmpty() || trimmedFactor.isEmpty()) {
+                actionError.value = ApiError(
+                    code = "invalid_unit_conversion_factor",
+                    message = "Both secondary unit and conversion factor must be specified together.",
+                )
+                return
+            }
+            val normalizedSecondary = com.muhaasib.app.core.uom.QuantityUtils.tryNormalizeUnit(trimmedSecondaryUnit)
+            if (normalizedSecondary == null) {
+                actionError.value = ApiError(
+                    code = "invalid_unit_of_measure",
+                    message = "Unsupported secondary unit of measure '$trimmedSecondaryUnit'.",
+                )
+                return
+            }
+            if (normalizedSecondary == effectiveBaseUnit) {
+                actionError.value = ApiError(
+                    code = "invalid_unit_of_measure",
+                    message = "Secondary unit cannot be the same as the base unit.",
+                )
+                return
+            }
+            val parsedFactor = com.muhaasib.app.core.uom.QuantityUtils.parseDecimal(trimmedFactor)
+            if (parsedFactor == null) {
+                actionError.value = ApiError(
+                    code = "invalid_unit_conversion_factor",
+                    message = "Conversion factor must be a positive number (up to 3 decimals).",
+                )
+                return
+            }
+            val expectedMetric = com.muhaasib.app.core.uom.QuantityUtils.metricFactor(normalizedSecondary, effectiveBaseUnit)
+            if (expectedMetric != null && parsedFactor.compareTo(expectedMetric) != 0) {
+                actionError.value = ApiError(
+                    code = "invalid_unit_conversion_factor",
+                    message = "Conversion factor for '$normalizedSecondary' to '$effectiveBaseUnit' must be ${com.muhaasib.app.core.uom.QuantityUtils.format(expectedMetric)}.",
+                )
+                return
+            }
+            validatedSecondaryUnit = normalizedSecondary
+            validatedSecondaryFactor = parsedFactor
+        }
+
         val cleanedAttrValues = attributeValues
             ?.mapValues { it.value.trim() }
             ?.filterValues { it.isNotEmpty() }
@@ -615,6 +698,10 @@ class InventoryViewModel @Inject constructor(
                     branchSellPriceOverride = branchOverride,
                     categoryId = categoryId,
                     attributeValues = cleanedAttrValues,
+                    unitOfMeasure = effectiveBaseUnit,
+                    allowDecimalQty = allowDecimalQty ?: false,
+                    secondaryUnitOfMeasure = validatedSecondaryUnit,
+                    secondaryToBaseFactor = validatedSecondaryFactor,
                 )
             } else {
                 catalogueRepository.updateProduct(
@@ -633,6 +720,11 @@ class InventoryViewModel @Inject constructor(
                     applyBranchOverride = branchOverride != null,
                     categoryId = categoryId,
                     attributeValues = cleanedAttrValues ?: attributeValues?.let { emptyMap() },
+                    unitOfMeasure = normalizedBaseUnit,
+                    allowDecimalQty = allowDecimalQty,
+                    secondaryUnitOfMeasure = validatedSecondaryUnit,
+                    secondaryToBaseFactor = validatedSecondaryFactor,
+                    clearSecondaryUnit = clearSecondaryUnit,
                 )
             }
             isSubmitting.value = false

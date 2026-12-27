@@ -98,7 +98,12 @@ fun InventoryScreen(
         description: String?,
         categoryId: String?,
         attributeValues: Map<String, String>?,
-    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+        unitOfMeasure: String?,
+        allowDecimalQty: Boolean?,
+        secondaryUnitOfMeasure: String?,
+        secondaryToBaseFactorText: String,
+        clearSecondaryUnit: Boolean,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onOpenProductEditor: (ProductCacheEntity?) -> Unit = {},
     onCloseProductEditor: () -> Unit = {},
     onRecordStockIn: (
@@ -561,6 +566,31 @@ fun InventoryScreen(
                                                     style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
+                                                val uomParts = buildList {
+                                                    add(stringResource(R.string.inventory_unit_badge, product.unitOfMeasure))
+                                                    if (product.allowDecimalQty) {
+                                                        add(stringResource(R.string.inventory_decimals_allowed_short))
+                                                    }
+                                                    val secUnit = product.secondaryUnitOfMeasure
+                                                    val secFactor = product.secondaryToBaseFactor
+                                                    if (!secUnit.isNullOrBlank() && secFactor != null) {
+                                                        add(
+                                                            stringResource(
+                                                                R.string.inventory_uom_factor_preview,
+                                                                secUnit,
+                                                                QuantityUtils.format(secFactor),
+                                                                product.unitOfMeasure,
+                                                            ),
+                                                        )
+                                                    }
+                                                }
+                                                Text(
+                                                    text = uomParts.joinToString(" · "),
+                                                    style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
                                             }
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 if (state.canManagePurchases && state.branches.isNotEmpty()) {
@@ -757,7 +787,7 @@ fun InventoryScreen(
                 editingProduct = null
                 onCloseProductEditor()
             },
-            onSave = { name, category, hsn, gst, taxable, purchase, sell, overridePrice, desc, catId, attrVals ->
+            onSave = { name, category, hsn, gst, taxable, purchase, sell, overridePrice, desc, catId, attrVals, uom, allowDecimal, secUnit, secFactor, clearSec ->
                 onSaveProduct(
                     editingProduct?.id,
                     name,
@@ -771,6 +801,11 @@ fun InventoryScreen(
                     desc,
                     catId,
                     attrVals,
+                    uom,
+                    allowDecimal,
+                    secUnit,
+                    secFactor,
+                    clearSec,
                 )
             },
         )
