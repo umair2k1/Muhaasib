@@ -17,6 +17,45 @@ val enableInvoiceOcr = providers.gradleProperty("muhaasib.enableInvoiceOcr")
     ?.toBooleanStrictOrNull()
     ?: true
 
+fun readBuildProperty(name: String): String? =
+    providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+        ?: providers.environmentVariable(name).orNull?.trim()?.takeIf { it.isNotEmpty() }
+
+fun readRawBuildProperty(name: String): String? =
+    providers.gradleProperty(name).orNull?.takeIf { it.isNotEmpty() }
+        ?: providers.environmentVariable(name).orNull?.takeIf { it.isNotEmpty() }
+
+fun String.escapeForBuildConfig(): String =
+    replace("\\", "\\\\").replace("\"", "\\\"")
+
+val configuredVersionCode = readBuildProperty("MUHAASIB_VERSION_CODE")?.let { raw ->
+    val parsed = raw.toIntOrNull()
+        ?: throw GradleException("Invalid MUHAASIB_VERSION_CODE '$raw': expected a positive integer.")
+    if (parsed < 1) {
+        throw GradleException("Invalid MUHAASIB_VERSION_CODE '$raw': must be >= 1.")
+    }
+    parsed
+} ?: 1
+
+val configuredVersionName = readBuildProperty("MUHAASIB_VERSION_NAME") ?: "0.1.0"
+val defaultUpdateManifestUrl = "https://github.com/umair2k1/Muhaasib/releases/download/android-latest/latest.json"
+val configuredUpdateManifestUrl = readBuildProperty("MUHAASIB_UPDATE_MANIFEST_URL") ?: defaultUpdateManifestUrl
+
+val releaseKeystorePath = readBuildProperty("ANDROID_KEYSTORE_PATH")
+val releaseKeystorePassword = readRawBuildProperty("ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = readBuildProperty("ANDROID_KEY_ALIAS")
+val releaseKeyPassword = readRawBuildProperty("ANDROID_KEY_PASSWORD")
+val releaseSigningValues = listOf(
+    "ANDROID_KEYSTORE_PATH" to releaseKeystorePath,
+    "ANDROID_KEYSTORE_PASSWORD" to releaseKeystorePassword,
+    "ANDROID_KEY_ALIAS" to releaseKeyAlias,
+    "ANDROID_KEY_PASSWORD" to releaseKeyPassword,
+)
+val hasCompleteReleaseSigning = releaseSigningValues.all { it.second != null }
+val missingReleaseSigningKeys = releaseSigningValues.filter { it.second == null }.map { it.first }
+val hasPartialReleaseSigning = releaseSigningValues.any { it.second != null } && !hasCompleteReleaseSigning
+val releaseKeystoreFile = releaseKeystorePath?.let { file(it) }
+
 android {
     namespace = "com.muhaasib.app"
     compileSdk = 37
@@ -25,20 +64,43 @@ android {
         applicationId = "com.muhaasib.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = configuredVersionCode
+        versionName = configuredVersionName
+        buildConfigField(
+            "String",
+            "UPDATE_MANIFEST_URL",
+            "\"${configuredUpdateManifestUrl.escapeForBuildConfig()}\"",
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "ENABLE_INVOICE_OCR", enableInvoiceOcr.toString())
     }
 
+    signingConfigs {
+        if (hasCompleteReleaseSigning && releaseKeystoreFile != null) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
+            // Keep local dev installs isolated so they never collide with production signing certificates.
+            applicationIdSuffix = ".dev"
+            buildConfigField("boolean", "ENABLE_IN_APP_UPDATES", "false")
             buildConfigField("String", "DEFAULT_BASE_URL", "\"http://10.0.2.2:5000\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV", "true")
         }
         release {
             isMinifyEnabled = false
+            if (hasCompleteReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+            buildConfigField("boolean", "ENABLE_IN_APP_UPDATES", "true")
             buildConfigField("String", "DEFAULT_BASE_URL", "\"https://pos.muhaasib.io\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV", "false")
             proguardFiles(
@@ -160,6 +222,28 @@ tasks.named<GenerateTask>("openApiGenerate") {
 tasks.configureEach {
     if (name.startsWith("compile") || name.startsWith("ksp")) {
         dependsOn(tasks.named("openApiGenerate"))
+    }
+}
+
+val validateReleaseSigningTask = tasks.register("validateReleaseSigning") {
+    doLast {
+        if (hasPartialReleaseSigning) {
+            throw GradleException(
+                "Incomplete Android release signing configuration; missing: " +
+                    missingReleaseSigningKeys.joinToString(", "),
+            )
+        }
+        if (releaseKeystoreFile != null && !releaseKeystoreFile.isFile) {
+            throw GradleException(
+                "ANDROID_KEYSTORE_PATH does not point to an existing file: ${releaseKeystoreFile.absolutePath}",
+            )
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name in setOf("validateSigningRelease", "packageRelease", "assembleRelease", "bundleRelease")) {
+        dependsOn(validateReleaseSigningTask)
     }
 }
 

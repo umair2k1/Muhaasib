@@ -12,6 +12,7 @@ import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.printing.PrintableReceipt
 import com.muhaasib.app.core.printing.PrintableReceiptLine
 import com.muhaasib.app.core.printing.PrintableReceiptPayment
+import com.muhaasib.app.core.update.ActiveWriteCoordinator
 import com.muhaasib.app.core.uom.EffectiveUom
 import com.muhaasib.app.core.uom.ParsedQuantityResult
 import com.muhaasib.app.core.uom.QuantityUtils
@@ -148,6 +149,7 @@ class PosViewModel @Inject constructor(
     private val outboxRepository: OutboxRepository,
     private val offlineSyncScheduler: OfflineSyncScheduler,
     private val barcodeRepository: BarcodeRepository,
+    private val activeWriteCoordinator: ActiveWriteCoordinator = ActiveWriteCoordinator(),
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -531,6 +533,7 @@ class PosViewModel @Inject constructor(
         val currentBefore = mutableState.value
         if (name.isBlank() || currentBefore.isSubmittingCheckout || currentBefore.isCreatingCustomer) return
         viewModelScope.launch {
+            activeWriteCoordinator.withLocalWrite {
             mutableState.update { it.copy(isSyncing = true, isCreatingCustomer = true, error = null) }
             if (!networkMonitor.isOnline.value) {
                 when (
@@ -572,7 +575,7 @@ class PosViewModel @Inject constructor(
                         mutableState.update { it.copy(isSyncing = false, isCreatingCustomer = false, error = res.error) }
                     }
                 }
-                return@launch
+                return@withLocalWrite
             }
             when (val res = customerRepository.createCustomer(name, phone, gstin = null)) {
                 is AppResult.Success -> {
@@ -602,6 +605,7 @@ class PosViewModel @Inject constructor(
                 is AppResult.Failure -> {
                     mutableState.update { it.copy(isSyncing = false, isCreatingCustomer = false, error = res.error) }
                 }
+            }
             }
         }
     }
@@ -847,6 +851,7 @@ class PosViewModel @Inject constructor(
                 .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
             val customerLabel = draft.selectedCustomer?.name ?: walkInCustomerName ?: "Walk-in Customer"
             viewModelScope.launch {
+                activeWriteCoordinator.withLocalWrite {
                 when (
                     val res = outboxRepository.enqueueSaleCheckout(
                         branchId = submittedBranchId,
@@ -921,11 +926,13 @@ class PosViewModel @Inject constructor(
                         mutableState.update { it.copy(isSubmittingCheckout = false, error = res.error) }
                     }
                 }
+                }
             }
             return
         }
 
         viewModelScope.launch {
+            activeWriteCoordinator.withLocalWrite {
             val result = posAndSalesRepository.checkoutOnline(
                 idempotencyKey = operationId,
                 lines = linesToSend,
@@ -966,6 +973,7 @@ class PosViewModel @Inject constructor(
                     // Keep pendingCheckoutOperationId stable so user retry is idempotent.
                     mutableState.update { it.copy(isSubmittingCheckout = false, error = result.error) }
                 }
+            }
             }
         }
     }

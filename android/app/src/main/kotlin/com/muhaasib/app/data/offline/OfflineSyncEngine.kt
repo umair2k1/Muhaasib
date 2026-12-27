@@ -24,6 +24,7 @@ import com.muhaasib.app.core.network.MuhaasibJson
 import com.muhaasib.app.core.network.NetworkMonitor
 import com.muhaasib.app.core.network.SessionGenerationMismatchException
 import com.muhaasib.app.core.network.safeApiCall
+import com.muhaasib.app.core.update.ActiveWriteCoordinator
 import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.local.CustomerDao
 import com.muhaasib.app.data.local.MuhaasibDatabase
@@ -38,6 +39,9 @@ import com.muhaasib.app.di.IoDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -74,11 +78,17 @@ class OfflineSyncEngine @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val clock: ClockProvider,
     @IoDispatcher private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val activeWriteCoordinator: ActiveWriteCoordinator = ActiveWriteCoordinator(),
 ) {
     private val syncMutex = Mutex()
+    private val _isSyncInFlight = MutableStateFlow(false)
+    val isSyncInFlight: StateFlow<Boolean> = _isSyncInFlight.asStateFlow()
 
     suspend fun syncPendingOperations(forceManual: Boolean = false): SyncBatchResult = withContext(ioDispatcher) {
+        activeWriteCoordinator.withSyncRun {
         syncMutex.withLock {
+            _isSyncInFlight.value = true
+            try {
             val now = clock.nowEpochMs()
             // Any operation still marked SYNCING while we hold syncMutex was interrupted by process death.
             outboxDao.recoverInterruptedSyncing(now)
@@ -163,6 +173,10 @@ class OfflineSyncEngine @Inject constructor(
             }
 
             buildBatchResult(attempted, synced, needsAttention, failed, transientRetry)
+            } finally {
+                _isSyncInFlight.value = false
+            }
+        }
         }
     }
 
