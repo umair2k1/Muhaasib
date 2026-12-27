@@ -101,7 +101,7 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
             buildConfigField("boolean", "ENABLE_IN_APP_UPDATES", "true")
-            buildConfigField("String", "DEFAULT_BASE_URL", "\"https://pos.muhaasib.io\"")
+            buildConfigField("String", "DEFAULT_BASE_URL", "\"https://muhaasib.onrender.com\"")
             buildConfigField("boolean", "ALLOW_CLEARTEXT_DEV", "false")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
