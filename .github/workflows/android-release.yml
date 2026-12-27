@@ -197,6 +197,7 @@ jobs:
           import hashlib
           import json
           import os
+          import urllib.parse
           from pathlib import Path
 
           apk_name = os.environ["APK_ASSET_NAME"]
@@ -205,13 +206,14 @@ jobs:
           size_bytes = apk_path.stat().st_size
           repo = os.environ["REPO"]
           tag = os.environ["RELEASE_TAG"]
+          encoded_tag = urllib.parse.quote(tag, safe="")
           manifest = {
               "versionCode": int(os.environ["VERSION_CODE"]),
               "versionName": os.environ["VERSION_NAME"],
               "commitSha": os.environ["TARGET_SHA"],
               "publishedAt": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-              # Version-specific asset name guarantees every manifest points to an immutable APK URL.
-              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}",
+              # Version-specific asset name and URL-encoded tag guarantee an immutable APK URL.
+              "apkUrl": f"https://github.com/{repo}/releases/download/{encoded_tag}/{apk_name}",
               "sha256": digest,
               "sizeBytes": size_bytes,
               "releaseNotes": os.environ["RELEASE_NOTES"],
@@ -277,29 +279,61 @@ jobs:
             python3 - <<'PY' || check_rc=$?
           import json
           import os
+          import re
           import subprocess
           import sys
 
           repo = os.environ["REPO"]
+          new_code = int(os.environ["VERSION_CODE"])
           proc = subprocess.run(
-              ["gh", "api", f"repos/{repo}/releases/tags/android-latest"],
+              ["gh", "api", "-i", f"repos/{repo}/releases/tags/android-latest"],
               capture_output=True,
               text=True,
           )
+          raw = proc.stdout or ""
+          # Split HTTP headers from JSON body on the first blank line.
+          parts = re.split(r"\r?\n\r?\n", raw, maxsplit=1)
+          headers = parts[0] if parts else ""
+          body = parts[1] if len(parts) > 1 else ""
+          status_match = re.match(r"^HTTP/\S+\s+(\d{3})\b", headers.strip())
+          status_code = int(status_match.group(1)) if status_match else None
+
           if proc.returncode != 0:
-              combined = f"{proc.stdout}\n{proc.stderr}"
-              # Allow publishing only when GitHub explicitly confirms the release does not exist (HTTP 404).
-              if "HTTP 404" in combined or "Not Found" in combined:
+              # Allow publishing only when the HTTP response status is explicitly 404.
+              if status_code == 404:
                   sys.exit(20)
-              raise SystemExit(f"Failed to query android-latest release (fail-closed): {combined.strip()}")
-          release = json.loads(proc.stdout)
+              raise SystemExit(
+                  f"Failed to query android-latest release (HTTP {status_code}, fail-closed): "
+                  f"{(proc.stderr or raw).strip()}"
+              )
+
+          if status_code != 200:
+              raise SystemExit(f"Unexpected HTTP status {status_code} querying android-latest release.")
+
+          release = json.loads(body)
           assets = [a.get("name", "") for a in release.get("assets", [])]
+          # Guard against an interrupted latest.json replacement by also inspecting existing versioned APK assets.
+          asset_codes = [
+              int(m.group(1))
+              for name in assets
+              if (m := re.match(r"^muhaasib-android-v(\d+)-", name))
+          ]
+          max_asset_code = max(asset_codes, default=0)
+          if max_asset_code > new_code:
+              print(
+                  f"::warning::Skipping android-latest update: existing APK asset versionCode {max_asset_code} "
+                  f"is newer than candidate {new_code}."
+              )
+              sys.exit(10)
           if "latest.json" not in assets:
               sys.exit(20)
           sys.exit(0)
           PY
             if [ "$check_rc" -eq 20 ]; then
               return 0
+            fi
+            if [ "$check_rc" -eq 10 ]; then
+              return 1
             fi
             if [ "$check_rc" -ne 0 ]; then
               exit "$check_rc"
@@ -363,8 +397,9 @@ jobs:
             else
               TAG="android-latest"
               if gh release view "$TAG" >/dev/null 2>&1; then
-                # Never overwrite a signed release's title, notes, SHA256SUMS.txt, or latest.json from a debug fallback run.
-                if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx "latest.json"; then
+                # Fail closed on asset-query errors so debug fallback never overwrites signed metadata.
+                ASSET_LIST="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+                if ! printf '%s\n' "$ASSET_LIST" | grep -qx "latest.json"; then
                   gh release edit "$TAG" --tag "$TAG" --target "$TARGET_SHA" --title "Muhaasib Android Latest ($SHORT_SHA)" --notes "$NOTES"
                 fi
                 gh release upload "$TAG" dist/muhaasib-android-debug.apk dist/SHA256SUMS-debug.txt --clobber

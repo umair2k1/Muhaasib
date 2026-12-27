@@ -1,10 +1,12 @@
 package com.muhaasib.app.core.update
 
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -13,7 +15,7 @@ import javax.inject.Singleton
  * creation), offline outbox sync batches, and in-app updater installer handoff.
  *
  * State is owned by the work itself rather than route composition, so navigating away from POS
- * never drops an active checkout guard, and [tryRunInstallerIfIdle] executes the final idle check
+ * never drops an active checkout guard, and [tryRunIfIdle] executes the final idle check
  * and installer handoff under the same [admissionMutex] used when sync and checkout enter.
  */
 @Singleton
@@ -33,9 +35,11 @@ class ActiveWriteCoordinator @Inject constructor() {
         return try {
             block()
         } finally {
-            admissionMutex.withLock {
-                activeLocalWrites = (activeLocalWrites - 1).coerceAtLeast(0)
-                publishState()
+            withContext(NonCancellable) {
+                admissionMutex.withLock {
+                    activeLocalWrites = (activeLocalWrites - 1).coerceAtLeast(0)
+                    publishState()
+                }
             }
         }
     }
@@ -48,9 +52,11 @@ class ActiveWriteCoordinator @Inject constructor() {
         return try {
             block()
         } finally {
-            admissionMutex.withLock {
-                activeSyncRuns = (activeSyncRuns - 1).coerceAtLeast(0)
-                publishState()
+            withContext(NonCancellable) {
+                admissionMutex.withLock {
+                    activeSyncRuns = (activeSyncRuns - 1).coerceAtLeast(0)
+                    publishState()
+                }
             }
         }
     }

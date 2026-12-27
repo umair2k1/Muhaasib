@@ -89,4 +89,6 @@ Published alongside the immutable versioned APK on signed releases:
 }
 ```
 
+> **Note on tagging policy:** Only push release tags (`v*` / `android-v*`) from commits that contain all current fixes on `main`. Because `android-latest` orders updates by monotonic `versionCode` (not commit ancestry), tagging an unpatched historical commit in a fresh workflow run would give it a higher `versionCode` and mirror it to `android-latest`.
+
 > **Note on private repositories:** Already-installed APKs keep their compiled-in GitHub Releases manifest URL and the current in-app updater uses an **unauthenticated** `OkHttpClient` (never forwarding backend bearer tokens or tenant headers). Before switching this repository from public to private, ship a release that adds a supported authenticated update-client / public-mirror bootstrap URL first; otherwise existing installations will lose automatic update access.

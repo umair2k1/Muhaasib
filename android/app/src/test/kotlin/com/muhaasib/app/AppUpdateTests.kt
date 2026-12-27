@@ -564,6 +564,112 @@ class AppUpdateTests {
     }
 
     @Test
+    fun activeWriteCoordinator_decrementsCountersWhenCancelledUnderLockContention() = runBlocking {
+        withTimeout(10_000L) {
+            val coordinator = ActiveWriteCoordinator()
+            val localEntered = CompletableDeferred<Unit>()
+            val holdLocal = CompletableDeferred<Unit>()
+            val localJob = async(Dispatchers.IO) {
+                coordinator.withLocalWrite {
+                    localEntered.complete(Unit)
+                    holdLocal.await()
+                }
+            }
+            localEntered.await()
+            assertTrue(coordinator.hasActiveWork.value)
+
+            // Hold admissionMutex while cancelling localJob so the finally block hits mutex contention.
+            val lockHeld = CompletableDeferred<Unit>()
+            val releaseLock = CompletableDeferred<Unit>()
+            val contender = async(Dispatchers.IO) {
+                coordinator.tryRunIfIdle(
+                    additionalBusyCheck = {
+                        lockHeld.complete(Unit)
+                        releaseLock.await()
+                        true
+                    },
+                    onBusy = { "busy" },
+                    action = { "idle" },
+                )
+            }
+            // Release lock right after localJob cancellation triggers finally contention.
+            val syncEntered = CompletableDeferred<Unit>()
+            val syncJob = async(Dispatchers.IO) {
+                coordinator.withSyncRun {
+                    syncEntered.complete(Unit)
+                    CompletableDeferred<Unit>().await()
+                }
+            }
+            syncEntered.await()
+            localJob.cancel()
+            syncJob.cancel()
+            releaseLock.complete(Unit)
+            localJob.join()
+            syncJob.join()
+            contender.await()
+
+            assertFalse(coordinator.hasActiveWork.value)
+            assertEquals("idle", coordinator.tryRunIfIdle(onBusy = { "busy" }, action = { "idle" }))
+        }
+    }
+
+    @Test
+    fun cancelDownload_immediateRetry_preservesRetryOwnershipAndCancelsRetryCall() = runBlocking {
+        withTimeout(10_000L) {
+            val attempts = java.util.concurrent.atomic.AtomicInteger(0)
+            val firstStarted = CompletableDeferred<Unit>()
+            val secondStarted = CompletableDeferred<Unit>()
+            val secondCanceled = CompletableDeferred<Unit>()
+            server.enqueue(MockResponse().setBody(manifestJson(1014, sha256 = "a".repeat(64), sizeBytes = 1024L)))
+            val client = AppUpdateManager.createDefaultHttpClient().newBuilder()
+                .addInterceptor { chain ->
+                    if (chain.request().url.encodedPath.endsWith(".json")) {
+                        return@addInterceptor chain.proceed(chain.request())
+                    }
+                    val attempt = attempts.incrementAndGet()
+                    val call = chain.call()
+                    if (attempt == 1) {
+                        firstStarted.complete(Unit)
+                    } else {
+                        secondStarted.complete(Unit)
+                    }
+                    while (!call.isCanceled()) {
+                        Thread.sleep(20L)
+                    }
+                    if (attempt == 2) {
+                        secondCanceled.complete(Unit)
+                    }
+                    throw java.io.IOException("Canceled attempt $attempt")
+                }
+                .build()
+            val manager = createManager(currentVersionCode = 1001, okHttpClient = client)
+            manager.checkForUpdate(force = true)
+
+            val job1 = manager.startDownload()!!
+            firstStarted.await()
+            manager.cancelDownload()
+            val job2 = manager.startDownload()!!
+            job1.join()
+            secondStarted.await()
+            manager.cancelDownload()
+            secondCanceled.await()
+            job2.join()
+
+            assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+            assertNull(manager.state.value.errorKind)
+        }
+    }
+
+    @Test
+    fun downloadCancellationToken_cancelAfterPublish_preservesPublishedFlag() {
+        val token = com.muhaasib.app.core.update.DownloadCancellationToken()
+        assertTrue(token.tryPublish())
+        val (_, alreadyPublished) = token.cancel()
+        assertTrue(alreadyPublished)
+        assertTrue(token.isCancelled)
+    }
+
+    @Test
     fun downloadAndVerify_tamperedSha256OrSizeMismatchDeletesTempFileAndFails() = runBlocking {
         val goodPayload = "expected-apk-contents-123456".toByteArray()
         val tamperedPayload = "tampered-apk-contents-123456".toByteArray()

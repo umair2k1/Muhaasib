@@ -53,6 +53,7 @@ internal class DownloadCancellationToken {
         private set
 
     private var activeCall: Call? = null
+    private var published: Boolean = false
 
     fun register(call: Call): Boolean = synchronized(lock) {
         if (isCancelled) {
@@ -72,9 +73,20 @@ internal class DownloadCancellationToken {
         }
     }
 
-    fun cancel(): Call? = synchronized(lock) {
+    /** Returns false when the download was already cancelled, so the caller must not publish. */
+    fun tryPublish(): Boolean = synchronized(lock) {
+        if (isCancelled) {
+            false
+        } else {
+            published = true
+            true
+        }
+    }
+
+    /** Returns active call and whether this download had already published its ready state. */
+    fun cancel(): Pair<Call?, Boolean> = synchronized(lock) {
         isCancelled = true
-        activeCall
+        activeCall to published
     }
 }
 
@@ -135,11 +147,10 @@ class AppUpdateManager private constructor(
     private val publishMutex = Mutex()
     private val downloadScope = CoroutineScope(SupervisorJob() + ioDispatcher)
 
-    @Volatile
-    private var activeDownloadJob: Job? = null
+    private data class ActiveDownload(val job: Job, val cancelToken: DownloadCancellationToken)
 
-    @Volatile
-    private var activeCancelToken: DownloadCancellationToken? = null
+    private val downloadStateLock = Any()
+    private var activeDownload: ActiveDownload? = null
 
     private val _state = MutableStateFlow(
         AppUpdateUiState(
@@ -187,7 +198,8 @@ class AppUpdateManager private constructor(
             }
             val partMatch = APK_PART_REGEX.matchEntire(name)
             if (partMatch != null) {
-                if (activeDownloadJob?.isActive != true) {
+                val downloadActive = synchronized(downloadStateLock) { activeDownload?.job?.isActive == true }
+                if (!downloadActive) {
                     file.delete()
                 }
                 continue
@@ -242,7 +254,7 @@ class AppUpdateManager private constructor(
             if (!force && !shouldAutoCheck(now, lastChecked)) {
                 return
             }
-            if (activeDownloadJob?.isActive == true) {
+            if (synchronized(downloadStateLock) { activeDownload?.job?.isActive == true }) {
                 return
             }
 
@@ -302,67 +314,64 @@ class AppUpdateManager private constructor(
                     val manifest = result.manifest
                     preferences.lastCheckEpochMs = now
                     val existingFile = apkFileForVersion(manifest.versionCode)
-                    val hasVerifiedExisting = if (manifest.versionCode > currentVersionCode) {
-                        withContext(ioDispatcher) {
-                            existingFile.isFile &&
-                                existingFile.length() == manifest.sizeBytes &&
-                                verifyFileSha256(existingFile, manifest.sha256) &&
-                                installer.verifyPackageIdentity(existingFile, expectedPackageName)
-                        }
-                    } else {
-                        false
-                    }
-                    publishMutex.withLock {
-                        if (manifest.versionCode <= currentVersionCode) {
-                            cleanupOldApksLocked(keepApkName = null)
-                            _state.update {
-                                it.copy(
-                                    phase = AppUpdatePhase.UP_TO_DATE,
-                                    availableManifest = null,
-                                    verifiedApkFile = null,
-                                    bytesDownloaded = 0L,
-                                    totalBytes = 0L,
-                                    isBannerDismissed = false,
-                                    needsInstallPermission = false,
-                                    lastCheckedEpochMs = now,
-                                    errorKind = null,
-                                    errorDetail = null,
-                                )
-                            }
-                        } else {
-                            preferences.clearDismissedIfOlderThan(manifest.versionCode)
-                            val dismissed = !force && preferences.dismissedVersionCode == manifest.versionCode
-                            if (hasVerifiedExisting) {
-                                preferences.pendingApkVersionCode = manifest.versionCode
+                    // Verify existing APK under publishMutex so validation, deletion, and state publish stay atomic.
+                    withContext(ioDispatcher) {
+                        publishMutex.withLock {
+                            if (manifest.versionCode <= currentVersionCode) {
+                                cleanupOldApksLocked(keepApkName = null)
                                 _state.update {
                                     it.copy(
-                                        phase = AppUpdatePhase.READY_TO_INSTALL,
-                                        availableManifest = manifest,
-                                        verifiedApkFile = existingFile,
-                                        bytesDownloaded = manifest.sizeBytes,
-                                        totalBytes = manifest.sizeBytes,
-                                        isBannerDismissed = dismissed,
+                                        phase = AppUpdatePhase.UP_TO_DATE,
+                                        availableManifest = null,
+                                        verifiedApkFile = null,
+                                        bytesDownloaded = 0L,
+                                        totalBytes = 0L,
+                                        isBannerDismissed = false,
+                                        needsInstallPermission = false,
                                         lastCheckedEpochMs = now,
                                         errorKind = null,
                                         errorDetail = null,
                                     )
                                 }
                             } else {
-                                if (existingFile.exists()) {
-                                    existingFile.delete()
-                                }
-                                _state.update {
-                                    it.copy(
-                                        phase = AppUpdatePhase.AVAILABLE,
-                                        availableManifest = manifest,
-                                        verifiedApkFile = null,
-                                        bytesDownloaded = 0L,
-                                        totalBytes = manifest.sizeBytes,
-                                        isBannerDismissed = dismissed,
-                                        lastCheckedEpochMs = now,
-                                        errorKind = null,
-                                        errorDetail = null,
-                                    )
+                                val hasVerifiedExisting = existingFile.isFile &&
+                                    existingFile.length() == manifest.sizeBytes &&
+                                    verifyFileSha256(existingFile, manifest.sha256) &&
+                                    installer.verifyPackageIdentity(existingFile, expectedPackageName)
+                                preferences.clearDismissedIfOlderThan(manifest.versionCode)
+                                val dismissed = !force && preferences.dismissedVersionCode == manifest.versionCode
+                                if (hasVerifiedExisting) {
+                                    preferences.pendingApkVersionCode = manifest.versionCode
+                                    _state.update {
+                                        it.copy(
+                                            phase = AppUpdatePhase.READY_TO_INSTALL,
+                                            availableManifest = manifest,
+                                            verifiedApkFile = existingFile,
+                                            bytesDownloaded = manifest.sizeBytes,
+                                            totalBytes = manifest.sizeBytes,
+                                            isBannerDismissed = dismissed,
+                                            lastCheckedEpochMs = now,
+                                            errorKind = null,
+                                            errorDetail = null,
+                                        )
+                                    }
+                                } else {
+                                    if (existingFile.exists()) {
+                                        existingFile.delete()
+                                    }
+                                    _state.update {
+                                        it.copy(
+                                            phase = AppUpdatePhase.AVAILABLE,
+                                            availableManifest = manifest,
+                                            verifiedApkFile = null,
+                                            bytesDownloaded = 0L,
+                                            totalBytes = manifest.sizeBytes,
+                                            isBannerDismissed = dismissed,
+                                            lastCheckedEpochMs = now,
+                                            errorKind = null,
+                                            errorDetail = null,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -403,37 +412,42 @@ class AppUpdateManager private constructor(
     fun startDownload(): Job? {
         if (!updatesEnabled) return null
         val manifest = _state.value.availableManifest ?: return null
-        if (activeDownloadJob?.isActive == true) return activeDownloadJob
-        val cancelToken = DownloadCancellationToken()
-        var createdJob: Job? = null
-        val job = downloadScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                downloadAndVerify(manifest, cancelToken)
-            } finally {
-                if (activeDownloadJob === createdJob) {
-                    activeDownloadJob = null
-                }
-                if (activeCancelToken === cancelToken) {
-                    activeCancelToken = null
+        val jobToStart: Job
+        synchronized(downloadStateLock) {
+            val existing = activeDownload
+            if (existing?.job?.isActive == true) return existing.job
+            val cancelToken = DownloadCancellationToken()
+            lateinit var entry: ActiveDownload
+            val job = downloadScope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    downloadAndVerify(manifest, cancelToken)
+                } finally {
+                    synchronized(downloadStateLock) {
+                        if (activeDownload === entry) {
+                            activeDownload = null
+                        }
+                    }
                 }
             }
+            entry = ActiveDownload(job, cancelToken)
+            activeDownload = entry
+            jobToStart = job
         }
-        createdJob = job
-        activeCancelToken = cancelToken
-        activeDownloadJob = job
-        job.start()
-        return job
+        jobToStart.start()
+        return jobToStart
     }
 
     fun cancelDownload() {
-        val cancelToken = activeCancelToken
-        val job = activeDownloadJob
-        val callToCancel = cancelToken?.cancel()
-        activeCancelToken = null
-        activeDownloadJob = null
-        job?.cancel()
+        val previous = synchronized(downloadStateLock) {
+            activeDownload.also { activeDownload = null }
+        }
+        val (callToCancel, alreadyPublished) = previous?.cancelToken?.cancel() ?: (null to false)
+        previous?.job?.cancel()
         if (callToCancel != null) {
             downloadScope.launch { callToCancel.cancel() }
+        }
+        if (alreadyPublished) {
+            return
         }
         val manifest = _state.value.availableManifest
         _state.update {
@@ -579,10 +593,12 @@ class AppUpdateManager private constructor(
                 }
                 succeeded = true
 
-                // Serialize manifest check, state publish, stale APK cleanup, and pendingApkVersionCode write.
+                // Serialize manifest check, cancellation race check, state publish, cleanup, and pendingApkVersionCode write.
                 publishMutex.withLock {
                     val currentVersion = _state.value.availableManifest?.versionCode
                     if (currentVersion != null && currentVersion != manifest.versionCode) {
+                        false
+                    } else if (!cancelToken.tryPublish()) {
                         false
                     } else {
                         _state.update { current ->
