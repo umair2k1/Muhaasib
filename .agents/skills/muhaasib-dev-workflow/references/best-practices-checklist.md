@@ -1,6 +1,6 @@
 # Muhaasib Engineering & Best-Practices Checklist
 
-Verify every item below before running `python3 tools/muhaasib_dev.py verify <N>`:
+Verify every relevant item below before finishing a change:
 
 ## 1. Architecture & Layering (`CODING_STANDARDS.md`)
 - `Muhaasib.Domain`: pure C#, `private set` + invariant-enforcing domain methods, `Money` / `decimal` only (`numeric(18,2)`), zero EF/ASP.NET dependencies.

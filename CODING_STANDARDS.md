@@ -123,7 +123,7 @@ This document defines the engineering rules for the backend (ASP.NET Core + Post
 
 ## 6. Git & Code Review Hygiene
 
-- **Active client scope (`requirements.md` §1, §25):** Android is the sole active client through **Phase 7** (including Android UI Parity Waves 0–D). Angular `frontend/` is deferred to **post-pilot**; do **not** implement Angular UI features, edit `frontend/` source/tests, run Vitest/Playwright, or regenerate `generated-client.ts` (export `openapi.json` only).
+- **Active client scope (`requirements.md` §1, §25):** Android is the active client (the base app and Android UI parity are implemented). Angular `frontend/` remains deferred to **post-pilot**; do **not** implement Angular UI features, edit `frontend/` source/tests, run Vitest/Playwright, or regenerate `generated-client.ts` unless explicitly requested by the user (export `openapi.json` only when API contracts change).
 - **Small, vertical PRs/commits:** One feature slice or refactor per commit (e.g., `feat(savings): add deposit and redemption ledger endpoints`).
 - **Definition of Done before claiming completion:**
   - Backend: `dotnet build Muhaasib.sln` (zero code warnings) and `dotnet test Muhaasib.sln` pass (plus `openapi.json` spec drift clean).
