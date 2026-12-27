@@ -4,10 +4,10 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.compose.ui.test.assertIsDisplayed
-import org.robolectric.Shadows.shadowOf
-import org.robolectric.shadows.ShadowNetworkCapabilities
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -41,7 +41,9 @@ import com.muhaasib.app.ui.navigation.BackendPermissions
 import com.muhaasib.app.ui.navigation.ModuleCatalog
 import com.muhaasib.app.ui.navigation.ModuleId
 import com.muhaasib.app.ui.theme.MuhaasibTheme
+import com.muhaasib.app.ui.transfers.CreateTransferDraft
 import com.muhaasib.app.ui.transfers.ImeiOutcome
+import com.muhaasib.app.ui.transfers.ReceiveTransferDraft
 import com.muhaasib.app.ui.transfers.TransfersScreen
 import com.muhaasib.app.ui.transfers.TransfersUiState
 import com.muhaasib.app.ui.transfers.TransfersViewModel
@@ -741,5 +743,240 @@ class TransfersRepositoryAndViewModelTests {
         vm.openReceiveDialog(prefillFull = false)
         assertEquals(recvKey, vm.uiState.value.receiveDraft?.idempotencyKey)
         assertEquals("3", vm.uiState.value.receiveDraft?.receivedQtyText)
+    }
+
+    @Test
+    fun receiveTransferSheet_rendersBigDecimalQuantitiesWithoutFormatCrash() {
+        val state = TransfersUiState(
+            canManageInventory = true,
+            activeBranch = BranchEntity("branch-shop1", "SH1", "Main Shop", null, null, "Shop", true, true, true, 1L),
+            branches = listOf(
+                BranchEntity("branch-godown", "GDN", "Central Godown", null, null, "Godown", false, true, true, 1L),
+                BranchEntity("branch-shop1", "SH1", "Main Shop", null, null, "Shop", true, true, true, 1L),
+            ),
+            receiveDraft = ReceiveTransferDraft(
+                transferId = "trf-fmt-1",
+                destinationBranchId = "branch-shop1",
+                remainingInTransitQty = BigDecimal("1.000"),
+                isSerialized = false,
+                inTransitImeis = emptyList(),
+                receivedQtyText = "1",
+            ),
+        )
+
+        composeRule.setContent {
+            MuhaasibTheme {
+                TransfersScreen(
+                    state = state,
+                    onSelectStatusFilter = {},
+                    onSelectDirectionFilter = {},
+                    onSetBranchScoped = {},
+                    onRefresh = {},
+                    onLoadMore = {},
+                    onOpenDetail = {},
+                    onCloseDetail = {},
+                    onOpenCreateDialog = {},
+                    onUpdateCreateDraft = {},
+                    onDismissCreateDialog = {},
+                    onDiscardCreateRetry = {},
+                    onSubmitCreate = {},
+                    onScanBarcodeForCreateProduct = {},
+                    onAppendImeiToCreateDraft = {},
+                    onSyncProducts = {},
+                    onDispatchSelected = {},
+                    onOpenReceiveDialog = {},
+                    onUpdateReceiveDraft = {},
+                    onSetReceiveImeiOutcome = { _, _ -> },
+                    onScanImeiForReceive = {},
+                    onPrefillReceiveFull = {},
+                    onDismissReceiveDialog = {},
+                    onDiscardReceiveRetry = {},
+                    onSubmitReceive = {},
+                    onOpenCloseDiscrepancyDialog = {},
+                    onUpdateCloseDiscrepancyReason = {},
+                    onDismissCloseDiscrepancyDialog = {},
+                    onDiscardCloseDiscrepancyRetry = {},
+                    onSubmitCloseDiscrepancy = {},
+                    onDismissListError = {},
+                    onDismissDetailError = {},
+                    onDismissActionError = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Remaining in transit: 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Processing: 1 of 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun createTransferSheet_comparesImeiCountNumericallyAndFormatsMismatchWithoutCrash() {
+        val mismatchState = TransfersUiState(
+            canManageInventory = true,
+            activeBranch = BranchEntity("branch-godown", "GDN", "Central Godown", null, null, "Godown", false, true, true, 1L),
+            branches = listOf(
+                BranchEntity("branch-godown", "GDN", "Central Godown", null, null, "Godown", false, true, true, 1L),
+                BranchEntity("branch-shop1", "SH1", "Main Shop", null, null, "Shop", true, true, true, 1L),
+            ),
+            createDraft = CreateTransferDraft(
+                sourceBranchId = "branch-godown",
+                toBranchId = "branch-shop1",
+                qtyText = "2",
+                imeiText = "IMEI-1",
+            ),
+        )
+
+        composeRule.setContent {
+            MuhaasibTheme {
+                TransfersScreen(
+                    state = mismatchState,
+                    onSelectStatusFilter = {},
+                    onSelectDirectionFilter = {},
+                    onSetBranchScoped = {},
+                    onRefresh = {},
+                    onLoadMore = {},
+                    onOpenDetail = {},
+                    onCloseDetail = {},
+                    onOpenCreateDialog = {},
+                    onUpdateCreateDraft = {},
+                    onDismissCreateDialog = {},
+                    onDiscardCreateRetry = {},
+                    onSubmitCreate = {},
+                    onScanBarcodeForCreateProduct = {},
+                    onAppendImeiToCreateDraft = {},
+                    onSyncProducts = {},
+                    onDispatchSelected = {},
+                    onOpenReceiveDialog = {},
+                    onUpdateReceiveDraft = {},
+                    onSetReceiveImeiOutcome = { _, _ -> },
+                    onScanImeiForReceive = {},
+                    onPrefillReceiveFull = {},
+                    onDismissReceiveDialog = {},
+                    onDiscardReceiveRetry = {},
+                    onSubmitReceive = {},
+                    onOpenCloseDiscrepancyDialog = {},
+                    onUpdateCloseDiscrepancyReason = {},
+                    onDismissCloseDiscrepancyDialog = {},
+                    onDiscardCloseDiscrepancyRetry = {},
+                    onSubmitCloseDiscrepancy = {},
+                    onDismissListError = {},
+                    onDismissDetailError = {},
+                    onDismissActionError = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Provide exactly 2 IMEI(s) or leave blank for non-serialized stock.").assertIsDisplayed()
+    }
+
+    @Test
+    fun createTransferSheet_hidesImeiMismatchWhenCountMatchesBigDecimalQty() {
+        val matchingState = TransfersUiState(
+            canManageInventory = true,
+            activeBranch = BranchEntity("branch-godown", "GDN", "Central Godown", null, null, "Godown", false, true, true, 1L),
+            branches = listOf(
+                BranchEntity("branch-godown", "GDN", "Central Godown", null, null, "Godown", false, true, true, 1L),
+                BranchEntity("branch-shop1", "SH1", "Main Shop", null, null, "Shop", true, true, true, 1L),
+            ),
+            createDraft = CreateTransferDraft(
+                sourceBranchId = "branch-godown",
+                toBranchId = "branch-shop1",
+                qtyText = "2.000",
+                imeiText = "IMEI-1\nIMEI-2",
+            ),
+        )
+
+        composeRule.setContent {
+            MuhaasibTheme {
+                TransfersScreen(
+                    state = matchingState,
+                    onSelectStatusFilter = {},
+                    onSelectDirectionFilter = {},
+                    onSetBranchScoped = {},
+                    onRefresh = {},
+                    onLoadMore = {},
+                    onOpenDetail = {},
+                    onCloseDetail = {},
+                    onOpenCreateDialog = {},
+                    onUpdateCreateDraft = {},
+                    onDismissCreateDialog = {},
+                    onDiscardCreateRetry = {},
+                    onSubmitCreate = {},
+                    onScanBarcodeForCreateProduct = {},
+                    onAppendImeiToCreateDraft = {},
+                    onSyncProducts = {},
+                    onDispatchSelected = {},
+                    onOpenReceiveDialog = {},
+                    onUpdateReceiveDraft = {},
+                    onSetReceiveImeiOutcome = { _, _ -> },
+                    onScanImeiForReceive = {},
+                    onPrefillReceiveFull = {},
+                    onDismissReceiveDialog = {},
+                    onDiscardReceiveRetry = {},
+                    onSubmitReceive = {},
+                    onOpenCloseDiscrepancyDialog = {},
+                    onUpdateCloseDiscrepancyReason = {},
+                    onDismissCloseDiscrepancyDialog = {},
+                    onDiscardCloseDiscrepancyRetry = {},
+                    onSubmitCloseDiscrepancy = {},
+                    onDismissListError = {},
+                    onDismissDetailError = {},
+                    onDismissActionError = {},
+                )
+            }
+        }
+
+        assertEquals(
+            0,
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasText("IMEI(s)", substring = true),
+            ).fetchSemanticsNodes().size,
+        )
+    }
+
+    @Test
+    fun receiveTransferSheet_openPrefillFullStripsTrailingZerosFromScaledRemainingQty() = runBlocking {
+        seedSession(activeBranchId = "branch-shop1")
+        seedBranchesAndProducts()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    request.method == "GET" && path.startsWith("/api/inventory/transfers?") ->
+                        MockResponse().setResponseCode(200).setBody("""{"items":[],"totalCount":0,"page":1,"pageSize":50}""")
+                    request.method == "GET" && path == "/api/inventory/transfers/trf-scale" ->
+                        MockResponse().setResponseCode(200).setBody(
+                            """{"id":"trf-scale","fromBranchId":"branch-godown","toBranchId":"branch-shop1","productId":"prod-1","productName":"Cooker","qty":1.000,"receivedQty":0.000,"damagedQty":0.000,"shortQty":0.000,"remainingInTransitQty":1.000,"unitCost":1000.00,"status":"Pending","createdBy":"u-1","createdAt":"2026-12-24T10:00:00Z","receipts":[],"discrepancies":[],"imeis":[]}""",
+                        )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val vm = TransfersViewModel(authRepo, transfersRepo, catalogueRepo, barcodeRepo, networkMonitor)
+        createdViewModels += vm
+        awaitState(vm) { it.activeBranch?.id == "branch-shop1" && it.isOnline }
+
+        vm.openDetail("trf-scale")
+        awaitState(vm) { it.selectedTransfer?.id == "trf-scale" }
+        vm.openReceiveDialog(prefillFull = true)
+        assertEquals("1", vm.uiState.value.receiveDraft?.receivedQtyText)
+        vm.prefillReceiveFull()
+        assertEquals("1", vm.uiState.value.receiveDraft?.receivedQtyText)
+    }
+
+    @Test
+    fun transfersFormatStrings_useStringSpecifiersAcrossAllLocales() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        listOf("en", "hi", "ur", "hi-Latn").forEach { tag ->
+            val config = android.content.res.Configuration(context.resources.configuration).apply {
+                setLocale(java.util.Locale.forLanguageTag(tag))
+            }
+            val res = context.createConfigurationContext(config).resources
+            val processed = res.getString(R.string.transfers_processed_total_label, "1", "2")
+            assertTrue("Expected formatted processed label for $tag, got: $processed", processed.contains("1") && processed.contains("2"))
+            val mismatch = res.getString(R.string.transfers_imeis_count_mismatch, "2")
+            assertTrue("Expected formatted mismatch label for $tag, got: $mismatch", mismatch.contains("2"))
+        }
     }
 }

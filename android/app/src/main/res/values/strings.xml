@@ -721,7 +721,7 @@
     <string name="transfers_qty_label">Quantity</string>
     <string name="transfers_dispatch_immediately">Dispatch immediately (deduct stock now)</string>
     <string name="transfers_imeis_label">IMEIs / Serials (optional, comma or newline separated)</string>
-    <string name="transfers_imeis_count_mismatch">Provide exactly %1$d IMEI(s) or leave blank for non-serialized stock.</string>
+    <string name="transfers_imeis_count_mismatch">Provide exactly %1$s IMEI(s) or leave blank for non-serialized stock.</string>
     <string name="transfers_imeis_heading">Serialized Units (IMEIs)</string>
     <string name="transfers_receipts_heading">Receipt History</string>
     <string name="transfers_discrepancies_heading">Discrepancies</string>
@@ -733,7 +733,7 @@
     <string name="transfers_discrepancy_reason_label">Discrepancy Reason</string>
     <string name="transfers_notes_label">Notes (optional)</string>
     <string name="transfers_remaining_label">Remaining in transit: %1$s</string>
-    <string name="transfers_processed_total_label">Processing: %1$d of %2$d</string>
+    <string name="transfers_processed_total_label">Processing: %1$s of %2$s</string>
     <string name="transfers_imei_outcome_unassigned">Skip</string>
     <string name="transfers_imei_outcome_received">Good</string>
     <string name="transfers_imei_outcome_damaged">Damaged</string>

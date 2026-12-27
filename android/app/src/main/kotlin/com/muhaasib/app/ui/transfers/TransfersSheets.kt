@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.InventoryTransferDetailDto
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.core.uom.QuantityUtils
 import com.muhaasib.app.data.repository.TransferStatuses
 import com.muhaasib.app.ui.components.ApiErrorBanner
 import com.muhaasib.app.ui.components.FilterSheet
@@ -472,8 +473,8 @@ internal fun CreateTransferSheet(
     }
     val barcodeHint = localizedBarcodeHint(state.barcodeMessage)
     val imeisCount = draft.parsedImeis.size
-    val parsedQty = draft.parsedQty ?: 0
-    val hasImeiMismatch = imeisCount > 0 && imeisCount != parsedQty
+    val parsedQty = draft.parsedQty ?: BigDecimal.ZERO
+    val hasImeiMismatch = imeisCount > 0 && BigDecimal.valueOf(imeisCount.toLong()).compareTo(parsedQty) != 0
     val sheetState = rememberGuardedModalSheetState(isBusy = state.isSubmitting)
 
     ModalBottomSheet(
@@ -674,7 +675,7 @@ internal fun CreateTransferSheet(
             }
             if (hasImeiMismatch) {
                 Text(
-                    text = stringResource(R.string.transfers_imeis_count_mismatch, parsedQty),
+                    text = stringResource(R.string.transfers_imeis_count_mismatch, QuantityUtils.format(parsedQty)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -785,7 +786,10 @@ internal fun ReceiveTransferSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(R.string.transfers_remaining_label, draft.remainingInTransitQty),
+                    text = stringResource(
+                        R.string.transfers_remaining_label,
+                        QuantityUtils.format(draft.remainingInTransitQty),
+                    ),
                     style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
                 )
                 OutlinedButton(
@@ -915,7 +919,10 @@ internal fun ReceiveTransferSheet(
                         },
                     )
                     Text(
-                        text = stringResource(R.string.transfers_close_remainder_shortage, unassignedRemainder),
+                        text = stringResource(
+                            R.string.transfers_close_remainder_shortage,
+                            QuantityUtils.format(unassignedRemainder),
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -924,8 +931,8 @@ internal fun ReceiveTransferSheet(
             Text(
                 text = stringResource(
                     R.string.transfers_processed_total_label,
-                    draft.totalProcessed,
-                    draft.remainingInTransitQty,
+                    QuantityUtils.format(draft.totalProcessed),
+                    QuantityUtils.format(draft.remainingInTransitQty),
                 ),
                 style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
                 color = if (draft.totalProcessed > draft.remainingInTransitQty) {

@@ -8,6 +8,7 @@ import com.muhaasib.app.api.generated.models.ReceiveTransferRequest
 import com.muhaasib.app.core.network.ApiError
 import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.NetworkMonitor
+import com.muhaasib.app.core.uom.QuantityUtils
 import com.muhaasib.app.data.local.BranchEntity
 import com.muhaasib.app.data.local.InventoryCacheEntity
 import com.muhaasib.app.data.local.ProductCacheEntity
@@ -842,7 +843,7 @@ class TransfersViewModel @Inject constructor(
                     remainingInTransitQty = remaining,
                     isSerialized = isSerialized,
                     inTransitImeis = receivableImeis,
-                    receivedQtyText = if (prefillFull) remaining.toString() else "0",
+                    receivedQtyText = if (prefillFull) QuantityUtils.format(remaining) else "0",
                     imeiOutcomes = initialOutcomes,
                 ),
             )
@@ -907,7 +908,7 @@ class TransfersViewModel @Inject constructor(
             state.copy(
                 actionError = null,
                 receiveDraft = current.copy(
-                    receivedQtyText = current.remainingInTransitQty.toString(),
+                    receivedQtyText = QuantityUtils.format(current.remainingInTransitQty),
                     damagedQtyText = "0",
                     shortQtyText = "0",
                     closeRemainderAsShortage = false,
