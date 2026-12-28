@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
 
@@ -38,6 +39,12 @@ public class GetBranchComparisonHandler : IRequestHandler<GetBranchComparisonQue
 
     public async Task<BranchComparisonDto> Handle(GetBranchComparisonQuery request, CancellationToken ct)
     {
+        if (!_scope.IsAuthenticated)
+            throw new DomainException("unauthenticated", "Authentication is required.");
+
+        var canViewProfit = await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct);
+
         var tenant = await _db.Set<Tenant>()
             .Where(t => t.Id == _scope.TenantId)
             .Select(t => new { t.Timezone })
@@ -101,7 +108,7 @@ public class GetBranchComparisonHandler : IRequestHandler<GetBranchComparisonQue
                 BranchName: b.Name,
                 Revenue: metrics.Revenue,
                 InvoiceCount: metrics.InvoiceCount,
-                Profit: metrics.Profit));
+                Profit: canViewProfit ? metrics.Profit : 0m));
         }
 
         // 4. Consolidated row: sum of all visible branches

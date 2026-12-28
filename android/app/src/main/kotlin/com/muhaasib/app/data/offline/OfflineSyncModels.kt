@@ -23,6 +23,9 @@ data class OfflineCheckoutLinePayload(
     val priceTier: String? = null,
     @Contextual val discountPercent: BigDecimal? = null,
     @Contextual val discountAmount: BigDecimal? = null,
+    val hsnCode: String? = null,
+    @Contextual val gstRate: BigDecimal? = null,
+    @Contextual val lineDiscountAmount: BigDecimal? = null,
 )
 
 @Serializable
@@ -43,6 +46,11 @@ data class OfflineCheckoutPayload(
     val dueDate: String? = null,
     val reservedInvoiceNumber: String? = null,
     val isProvisionalNumber: Boolean = false,
+    val shopGstin: String? = null,
+    @Contextual val totalTaxAmount: BigDecimal? = null,
+    @Contextual val cgstAmount: BigDecimal? = null,
+    @Contextual val sgstAmount: BigDecimal? = null,
+    @Contextual val igstAmount: BigDecimal? = null,
 )
 
 @Serializable

@@ -25,6 +25,7 @@ CLASSIFICATION: dict[str, tuple[str, str]] = {
     # Currently wired (core foundation)
     "Auth": ("daily-shop", "core"),
     "Branches": ("owner-setup", "core"),
+    "CatalogLookup": ("daily-shop", "core"),
     "Customers": ("daily-shop", "core"),
     "Devices": ("owner-setup", "core"),
     "Inventory": ("daily-shop", "core"),

@@ -17,4 +17,5 @@ public interface IAppDbContext : IReportingDbContext
     IQueryable<Customer> FilterCustomersByLabel(IQueryable<Customer> query, Guid tenantId, string label);
     IQueryable<Customer> SearchCustomers(IQueryable<Customer> query, Guid tenantId, string term);
     IQueryable<CustomerAccountPayment> GetRecentCustomerAccountPayments(Guid tenantId, Guid[] customerIds, int limitPerCustomer);
+    Task<bool> IsOfflineDuplicateApprovalConsumedAsync(Guid tenantId, Guid approvalRequestId, CancellationToken ct = default);
 }

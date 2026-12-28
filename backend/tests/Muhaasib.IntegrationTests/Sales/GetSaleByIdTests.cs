@@ -169,6 +169,7 @@ public class GetSaleByIdTests : IAsyncLifetime
             "DELETE FROM sale_items WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM sales WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM idempotency_keys WHERE tenant_id IN (@tA, @tB); " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM inventory_movements WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM branch_inventory WHERE tenant_id IN (@tA, @tB); " +
             "DELETE FROM products WHERE tenant_id IN (@tA, @tB); " +

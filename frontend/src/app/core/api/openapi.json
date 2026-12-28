@@ -2,8 +2,8 @@
   "x-generator": "NSwag v14.7.1.0 (NJsonSchema v11.6.1.0 (Newtonsoft.Json v13.0.0.0))",
   "openapi": "3.0.0",
   "info": {
-    "title": "My Title",
-    "version": "1.0.0"
+    "title": "Muhaasib API",
+    "version": "v1"
   },
   "paths": {
     "/api/approvals": {
@@ -17313,6 +17313,16 @@
           },
           "requiredPermission": {
             "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -22493,7 +22503,8 @@
           },
           "gstRate": {
             "type": "number",
-            "format": "decimal"
+            "format": "decimal",
+            "nullable": true
           },
           "isTaxCreditable": {
             "type": "boolean"
@@ -23261,6 +23272,16 @@
           },
           "requiredPermission": {
             "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -24729,6 +24750,31 @@
             "type": "array",
             "nullable": true,
             "items": {}
+          },
+          "productCategories": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "categoryAttributes": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "productBarcodes": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "saleExchanges": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
+          },
+          "saleExchangeItems": {
+            "type": "array",
+            "nullable": true,
+            "items": {}
           }
         }
       },
@@ -25166,6 +25212,23 @@
             "nullable": true
           },
           "exchangePrice": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
+          },
+          "unitOfMeasure": {
+            "type": "string",
+            "nullable": true
+          },
+          "allowDecimalQty": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "secondaryUnitOfMeasure": {
+            "type": "string",
+            "nullable": true
+          },
+          "secondaryToBaseFactor": {
             "type": "number",
             "format": "decimal",
             "nullable": true
@@ -26434,6 +26497,23 @@
             "type": "number",
             "format": "decimal",
             "nullable": true
+          },
+          "unitOfMeasure": {
+            "type": "string",
+            "nullable": true
+          },
+          "allowDecimalQty": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "secondaryUnitOfMeasure": {
+            "type": "string",
+            "nullable": true
+          },
+          "secondaryToBaseFactor": {
+            "type": "number",
+            "format": "decimal",
+            "nullable": true
           }
         }
       },
@@ -26623,7 +26703,8 @@
           },
           "gstRate": {
             "type": "number",
-            "format": "decimal"
+            "format": "decimal",
+            "nullable": true
           },
           "isTaxCreditable": {
             "type": "boolean"
@@ -27475,6 +27556,10 @@
             "items": {
               "$ref": "#/components/schemas/SavingsBranchReportRowDto"
             }
+          },
+          "totalOpeningBalances": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -29428,6 +29513,16 @@
           },
           "requiredPermission": {
             "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
           }
         }
       },
@@ -31144,6 +31239,10 @@
           },
           "isReconciled": {
             "type": "boolean"
+          },
+          "openingBalances": {
+            "type": "number",
+            "format": "decimal"
           }
         }
       },
@@ -32832,6 +32931,16 @@
           },
           "requiredPermission": {
             "type": "string"
+          },
+          "idempotencyKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "idempotencyScope": {
+            "type": "string"
+          },
+          "idempotencyRequired": {
+            "type": "boolean"
           }
         }
       },

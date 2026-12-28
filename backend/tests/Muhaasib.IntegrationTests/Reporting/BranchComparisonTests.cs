@@ -83,6 +83,7 @@ public class BranchComparisonTests : IAsyncLifetime
         var roleAll = Role.Create(_tenantId, "Admin");
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(roleAll, _allBranchesRoleId);
         db.Roles.Add(roleAll);
+        db.RolePermissions.Add(RolePermission.Create(_allBranchesRoleId, PermissionCatalog.ReportsProfitView));
 
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_allBranchesUserId, _allBranchesRoleId, _branch1Id));
         db.UserBranches.Add(UserBranch.Create(_allBranchesUserId, _branch1Id, isDefault: true));
@@ -96,6 +97,7 @@ public class BranchComparisonTests : IAsyncLifetime
         var roleB1 = Role.Create(_tenantId, "Cashier");
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(roleB1, _branch1RoleId);
         db.Roles.Add(roleB1);
+        db.RolePermissions.Add(RolePermission.Create(_branch1RoleId, PermissionCatalog.ReportsProfitView));
 
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_branch1UserId, _branch1RoleId, _branch1Id));
         db.UserBranches.Add(UserBranch.Create(_branch1UserId, _branch1Id, isDefault: true));

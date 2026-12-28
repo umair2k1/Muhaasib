@@ -14,7 +14,8 @@ public record SavingsBalanceBreakdownDto(
     decimal TransfersOut,
     decimal UdhaarSettlements,
     decimal Balance,
-    bool IsReconciled);
+    bool IsReconciled,
+    decimal OpeningBalances = 0m);
 
 public record CustomerSavingsAccountDto(
     Guid Id,
@@ -141,7 +142,8 @@ public record SavingsReportDto(
     int TotalGiftCount,
     decimal TotalGiftValue,
     bool IsReconciled,
-    IReadOnlyList<SavingsBranchReportRowDto> ByBranch);
+    IReadOnlyList<SavingsBranchReportRowDto> ByBranch,
+    decimal TotalOpeningBalances = 0m);
 
 public record SavingsSpecialPriceResult(
     Guid ProductId,

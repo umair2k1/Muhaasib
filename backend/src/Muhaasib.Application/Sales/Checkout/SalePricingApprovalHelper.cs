@@ -73,7 +73,7 @@ internal static class SalePricingApprovalHelper
                 && (!line.OverridePricePerUnit.HasValue || line.OverridePricePerUnit.Value >= line.StandardPricePerUnit)
                 && line.DiscountAmount <= 0m
                 && line.DiscountPercent <= 0m
-                && (!hasInvoiceDiscount || invoiceDiscount <= 0m))
+                && !hasInvoiceDiscount)
             {
                 continue;
             }
@@ -87,7 +87,7 @@ internal static class SalePricingApprovalHelper
                     : line.PricePerUnit * line.Qty;
                 if (specialPrice < msp
                     && lineEffTotal >= specialPrice * line.Qty
-                    && (!hasInvoiceDiscount || invoiceDiscount <= 0m))
+                    && !hasInvoiceDiscount)
                 {
                     continue;
                 }
@@ -212,7 +212,10 @@ internal static class SalePricingApprovalHelper
         if (approval is null
             || approval.OperationType != expectedOperationType
             || approval.Decision != ApprovalDecision.Approved
-            || approval.RequesterUserId != scope.UserId)
+            || approval.RequesterUserId != scope.UserId
+            || !approval.ApproverUserId.HasValue
+            || approval.ApproverUserId.Value == approval.RequesterUserId
+            || !await UserAccessLoader.IsLiveOwnerAsync(db, scope.TenantId, approval.ApproverUserId.Value, ct))
         {
             throw new DomainValidationException(
                 errorCode,

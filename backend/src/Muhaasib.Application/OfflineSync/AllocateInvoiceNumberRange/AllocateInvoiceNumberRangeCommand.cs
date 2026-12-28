@@ -33,7 +33,17 @@ public class AllocateInvoiceNumberRangeValidator : AbstractValidator<AllocateInv
         RuleFor(x => x.FinancialYearLabel)
             .Matches(@"^\d{2}-\d{2}$")
             .When(x => !string.IsNullOrWhiteSpace(x.FinancialYearLabel))
-            .WithMessage("Financial year label must match 'YY-YY' (e.g. '26-27').");
+            .WithMessage("Financial year label must match 'YY-YY' (e.g. '26-27').")
+            .Must(fy =>
+            {
+                var parts = fy!.Split('-');
+                return parts.Length == 2
+                    && int.TryParse(parts[0], out var yy1)
+                    && int.TryParse(parts[1], out var yy2)
+                    && yy2 == yy1 + 1;
+            })
+            .When(x => !string.IsNullOrWhiteSpace(x.FinancialYearLabel) && x.FinancialYearLabel.Length == 5 && x.FinancialYearLabel[2] == '-')
+            .WithMessage("Financial year label must span consecutive years (e.g. '26-27').");
     }
 }
 

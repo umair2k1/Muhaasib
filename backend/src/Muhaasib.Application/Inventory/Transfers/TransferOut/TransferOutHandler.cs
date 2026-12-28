@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
 
@@ -57,30 +58,55 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
                 "non_inventory_location_not_allowed",
                 $"Destination location '{toCaps.Branch.Name}' ({toCaps.Branch.LocationType}) is not configured to hold inventory.");
 
+        var convertedQty = await UomResolutionHelper.ConvertToBaseAsync(
+            _db, _scope.TenantId, request.ProductId, request.ProductVariantId,
+            request.Qty, request.Unit, allowZero: false, fieldName: "Transfer quantity", ct: ct);
+        var baseQty = convertedQty.BaseQty;
+
         var imeiIds = new List<Guid>();
         var seenImeiIds = new HashSet<Guid>();
         if (request.ImeiStrings is { Count: > 0 })
         {
+            if (!QuantityRules.IsInteger(baseQty) || request.ImeiStrings.Count != (int)baseQty)
+            {
+                throw new DomainValidationException(
+                    "imei_count_mismatch",
+                    $"The number of IMEIs ({request.ImeiStrings.Count}) must exactly match the transfer quantity ({QuantityRules.Format(baseQty)}).");
+            }
+
             foreach (var imeiStr in request.ImeiStrings)
             {
+                var trimmedImei = imeiStr?.Trim() ?? string.Empty;
+                if (trimmedImei.Length == 0)
+                {
+                    throw new DomainValidationException("invalid_imei", "IMEI cannot be empty.");
+                }
+
                 var imeiRow = await _db.Set<InventoryImei>()
-                    .Where(i => i.TenantId == _scope.TenantId && i.BranchId == fromBranchId && i.Imei == imeiStr.Trim())
+                    .Where(i => i.TenantId == _scope.TenantId && i.BranchId == fromBranchId && i.Imei == trimmedImei)
                     .OrderByDescending(i => i.CreatedAt)
                     .FirstOrDefaultAsync(ct);
 
                 if (imeiRow is null)
                 {
-                    throw new DomainValidationException("imei_not_found", $"IMEI {imeiStr} was not found at the source branch.");
+                    throw new DomainValidationException("imei_not_found", $"IMEI {trimmedImei} was not found at the source branch.");
+                }
+
+                if (imeiRow.ProductId != request.ProductId)
+                {
+                    throw new DomainValidationException(
+                        "imei_product_mismatch",
+                        $"IMEI {trimmedImei} does not belong to the requested product.");
                 }
 
                 if (!seenImeiIds.Add(imeiRow.Id))
                 {
-                    throw new DomainValidationException("duplicate_imei_in_transfer", $"Duplicate IMEI {imeiStr} in transfer request.");
+                    throw new DomainValidationException("duplicate_imei_in_transfer", $"Duplicate IMEI {trimmedImei} in transfer request.");
                 }
 
                 if (imeiRow.Status != ImeiStatus.InStock)
                 {
-                    throw new DomainValidationException("imei_not_available", $"IMEI {imeiStr} is not available for transfer (status: {imeiRow.Status}).");
+                    throw new DomainValidationException("imei_not_available", $"IMEI {trimmedImei} is not available for transfer (status: {imeiRow.Status}).");
                 }
 
                 if (request.DispatchImmediately)
@@ -95,11 +121,6 @@ public class TransferOutHandler : IRequestHandler<TransferOutCommand, Guid>
         var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext);
         var pooledCost = await _stockService.GetPooledAverageCostAsync(
             request.ProductId, request.ProductVariantId, ct, fromBranchId);
-
-        var convertedQty = await UomResolutionHelper.ConvertToBaseAsync(
-            _db, _scope.TenantId, request.ProductId, request.ProductVariantId,
-            request.Qty, request.Unit, allowZero: false, fieldName: "Transfer quantity", ct: ct);
-        var baseQty = convertedQty.BaseQty;
 
         var imeiArray = imeiIds.Count > 0 ? imeiIds.ToArray() : null;
         var transfer = request.DispatchImmediately

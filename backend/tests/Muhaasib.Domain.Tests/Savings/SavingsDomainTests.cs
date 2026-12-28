@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Muhaasib.Application.Savings;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Savings;
@@ -211,5 +212,22 @@ public class SavingsDomainTests
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "SKU-1", "5L", 1000m, 600m, null, true, true, Now,
             savingsSpecialPrice: 50.999m);
         precVar.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_savings_special_price");
+    }
+
+    [Fact]
+    public void ComputeBreakdownFromRows_IncludesOpeningBalance_AndReconciles()
+    {
+        var breakdown = SavingsHelper.ComputeBreakdownFromRows(new[]
+        {
+            (SavingsLedgerEntryType.OpeningBalance, 0m, 1500m),
+            (SavingsLedgerEntryType.Deposit, 0m, 500m),
+            (SavingsLedgerEntryType.Withdrawal, 300m, 0m)
+        });
+
+        breakdown.OpeningBalances.Should().Be(1500m);
+        breakdown.Deposits.Should().Be(500m);
+        breakdown.Withdrawals.Should().Be(300m);
+        breakdown.Balance.Should().Be(1700m);
+        breakdown.IsReconciled.Should().BeTrue();
     }
 }

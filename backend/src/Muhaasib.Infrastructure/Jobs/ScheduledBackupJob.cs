@@ -25,15 +25,18 @@ public sealed class ScheduledBackupJob
         _logger = logger;
     }
 
-    public Task RunDailyAsync(string correlationId, CancellationToken ct)
+    public Task RunDailyAsync(string? correlationId, CancellationToken ct)
         => RunForAllTenantsAsync(BackupCadence.Daily, correlationId, ct);
 
-    public Task RunWeeklyAsync(string correlationId, CancellationToken ct)
+    public Task RunWeeklyAsync(string? correlationId, CancellationToken ct)
         => RunForAllTenantsAsync(BackupCadence.Weekly, correlationId, ct);
 
-    private async Task RunForAllTenantsAsync(string cadence, string correlationId, CancellationToken ct)
+    private async Task RunForAllTenantsAsync(string cadence, string? correlationId, CancellationToken ct)
     {
-        using (Serilog.Context.LogContext.PushProperty("CorrelationId", correlationId))
+        var effectiveCorrelationId = string.IsNullOrWhiteSpace(correlationId)
+            ? Guid.NewGuid().ToString("D")
+            : correlationId;
+        using (Serilog.Context.LogContext.PushProperty("CorrelationId", effectiveCorrelationId))
         {
             var tenantIds = await _db.Tenants.IgnoreQueryFilters()
                 .AsNoTracking()

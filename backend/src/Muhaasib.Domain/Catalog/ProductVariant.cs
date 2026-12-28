@@ -282,6 +282,15 @@ public class ProductVariant
         if (purchasePrice < 0)
             throw new DomainValidationException("invalid_purchase_price", "Purchase price cannot be negative.");
 
+        var normalizedUnit = Common.UnitOfMeasure.NormalizeOptional(unitOfMeasure);
+        string? normalizedSecondary = null;
+        decimal? normalizedFactor = null;
+        if (normalizedUnit is not null || secondaryUnitOfMeasure is not null || secondaryToBaseFactor is not null)
+        {
+            (normalizedSecondary, normalizedFactor) = ValidateVariantSecondaryUnit(
+                normalizedUnit, secondaryUnitOfMeasure, secondaryToBaseFactor);
+        }
+
         return new ProductVariant
         {
             Id = id,
@@ -299,10 +308,10 @@ public class ProductVariant
             AttributeValues = CloneAttributes(attributeValues),
             IsDefault = isDefault,
             IsActive = isActive,
-            UnitOfMeasure = unitOfMeasure,
+            UnitOfMeasure = normalizedUnit,
             AllowDecimalQty = allowDecimalQty,
-            SecondaryUnitOfMeasure = secondaryUnitOfMeasure,
-            SecondaryToBaseFactor = secondaryToBaseFactor,
+            SecondaryUnitOfMeasure = normalizedSecondary,
+            SecondaryToBaseFactor = normalizedFactor,
             CreatedAt = createdAt
         };
     }

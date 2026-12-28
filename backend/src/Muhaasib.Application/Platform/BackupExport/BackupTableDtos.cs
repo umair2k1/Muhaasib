@@ -98,7 +98,8 @@ public record BackupProductDto(
     string? SecondaryUnitOfMeasure = null,
     decimal? SecondaryToBaseFactor = null,
     decimal? Mrp = null,
-    decimal? ExchangePrice = null
+    decimal? ExchangePrice = null,
+    Guid? CategoryId = null
 );
 
 public record BackupBranchInventoryDto(
@@ -956,7 +957,9 @@ public record BackupProductVariantDto(
     string? UnitOfMeasure = null,
     bool? AllowDecimalQty = null,
     string? SecondaryUnitOfMeasure = null,
-    decimal? SecondaryToBaseFactor = null
+    decimal? SecondaryToBaseFactor = null,
+    decimal? Mrp = null,
+    decimal? ExchangePrice = null
 );
 
 public record BackupDocumentAttachmentDto(
@@ -1612,4 +1615,72 @@ public record BackupPaymentVerificationDto(
     DateTimeOffset? VerifiedAt,
     Guid? SettlementTransferId,
     Guid? ExceptionApprovalRequestId
+);
+
+public record BackupProductCategoryDto(
+    Guid Id,
+    Guid TenantId,
+    string Name,
+    string? Description,
+    bool IsActive,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupCategoryAttributeDto(
+    Guid Id,
+    Guid TenantId,
+    Guid CategoryId,
+    string Key,
+    string Name,
+    string DataType,
+    bool IsRequired,
+    string? Unit,
+    string[] AllowedValues,
+    int SortOrder,
+    DateTimeOffset CreatedAt
+);
+
+public record BackupProductBarcodeDto(
+    Guid Id,
+    Guid TenantId,
+    Guid ProductId,
+    Guid ProductVariantId,
+    string Barcode,
+    string NormalizedBarcode,
+    string BarcodeType,
+    string Format,
+    bool IsPrimary,
+    DateTimeOffset CreatedAt,
+    Guid? CreatedByUserId = null
+);
+
+public record BackupSaleExchangeDto(
+    Guid Id,
+    Guid TenantId,
+    Guid BranchId,
+    Guid OriginalSaleId,
+    Guid ReplacementSaleId,
+    Guid ReturnBranchId,
+    decimal ReturnAmount,
+    decimal ReplacementAmount,
+    decimal NetDifference,
+    string Direction,
+    decimal SettlementAmount,
+    string? SettlementPaymentMode,
+    string Reason,
+    Guid CreatedBy,
+    DateTimeOffset CreatedAt,
+    string? DeviceId = null,
+    string? OperationId = null
+);
+
+public record BackupSaleExchangeItemDto(
+    Guid Id,
+    Guid TenantId,
+    Guid SaleExchangeId,
+    Guid OriginalSaleItemId,
+    Guid? ProductId,
+    decimal Qty,
+    decimal ReturnAmount,
+    bool IsDamaged
 );

@@ -66,6 +66,7 @@ public class InventoryStockConcurrencyTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +

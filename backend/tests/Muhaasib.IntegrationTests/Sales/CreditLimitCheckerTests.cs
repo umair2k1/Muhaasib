@@ -89,6 +89,8 @@ public class CreditLimitCheckerTests : IAsyncLifetime
         cmd.CommandText = @"
             DELETE FROM sales WHERE tenant_id = @t;
             DELETE FROM approval_requests WHERE tenant_id = @t;
+            DELETE FROM user_role_assignments WHERE user_id IN (SELECT id FROM users WHERE tenant_id = @t);
+            DELETE FROM roles WHERE tenant_id = @t;
             DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
             DELETE FROM customers WHERE tenant_id = @t;
@@ -252,6 +254,7 @@ public class CreditLimitCheckerTests : IAsyncLifetime
     {
         var requesterId = Guid.NewGuid();
         var approverId = Guid.NewGuid();
+        var ownerRoleId = Guid.NewGuid();
         var approvalId = Guid.NewGuid();
 
         // Seed a branchless approved CreditLimitBreach request already attached to a Sale in Branch A
@@ -259,10 +262,14 @@ public class CreditLimitCheckerTests : IAsyncLifetime
         {
             await conn.OpenAsync();
             await using var cmd = new NpgsqlCommand(@"
+                INSERT INTO roles (id, tenant_id, name, is_owner)
+                VALUES (@rid, @tid, @rname, true);
                 INSERT INTO users (id, tenant_id, email, password_hash, display_name, is_active, token_version, created_at)
                 VALUES
                     (@req, @tid, @reqEmail, 'hash', 'Worker Req', true, 1, now()),
                     (@app, @tid, @appEmail, 'hash', 'Owner App', true, 1, now());
+                INSERT INTO user_role_assignments (user_id, role_id, branch_id)
+                VALUES (@app, @rid, NULL);
                 INSERT INTO approval_requests (
                     id, tenant_id, branch_id, operation_type, entity_type, entity_id,
                     requester_user_id, requester_device_id, requested_at, requested_value, baseline_value,
@@ -283,6 +290,8 @@ public class CreditLimitCheckerTests : IAsyncLifetime
                 );", conn);
             cmd.Parameters.AddWithValue("reqEmail", $"req-{requesterId:N}@test.local");
             cmd.Parameters.AddWithValue("appEmail", $"app-{approverId:N}@test.local");
+            cmd.Parameters.AddWithValue("rid", ownerRoleId);
+            cmd.Parameters.AddWithValue("rname", $"Owner-{ownerRoleId:N}");
             cmd.Parameters.AddWithValue("aid", approvalId);
             cmd.Parameters.AddWithValue("tid", _tenantId);
             cmd.Parameters.AddWithValue("op", ApprovalOperationTypes.CreditLimitBreach);

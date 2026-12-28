@@ -8,7 +8,10 @@ public record CreateUserCommand(
     string DisplayName,
     string Password,
     Guid? InitialRoleId = null,
-    Guid? InitialBranchId = null) : IRequest<Guid>, IHighImpactOperation
+    Guid? InitialBranchId = null) : IRequest<Guid>, IHighImpactOperation, ISecretBearingIdempotentRequest
 {
     public string RequiredPermission => "users:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "users.create";
+    public bool IdempotencyRequired => false;
 }

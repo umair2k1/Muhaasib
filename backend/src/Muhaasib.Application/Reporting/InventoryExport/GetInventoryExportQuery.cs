@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Catalog;
+using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Purchasing;
@@ -38,6 +39,12 @@ public class GetInventoryExportHandler : IRequestHandler<GetInventoryExportQuery
 
     public async Task<InventoryExportDto> Handle(GetInventoryExportQuery request, CancellationToken ct)
     {
+        if (!_scope.IsAuthenticated)
+            throw new DomainException("unauthenticated", "Authentication is required.");
+
+        var canViewCost = await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.InventoryCostView, ct);
+
         var requestedCategories = request.Categories?
             .Where(c => !string.IsNullOrWhiteSpace(c))
             .Select(c => c.Trim())
@@ -79,8 +86,6 @@ public class GetInventoryExportHandler : IRequestHandler<GetInventoryExportQuery
                 .Where(pu => !string.IsNullOrWhiteSpace(pu.SupplierName))
                 .GroupBy(pu => pu.ProductId)
                 .ToDictionary(g => g.Key, g => g.First().SupplierName);
-
-            bool canViewCost = _scope.HasPermission(PermissionCatalog.InventoryCostView);
 
             foreach (var p in physicalProducts)
             {

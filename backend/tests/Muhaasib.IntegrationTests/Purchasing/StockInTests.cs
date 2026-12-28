@@ -117,6 +117,7 @@ public class StockInTests : IAsyncLifetime
             "DELETE FROM role_permissions WHERE role_id = @rId; " +
             "DELETE FROM roles WHERE id = @rId; " +
             "DELETE FROM inventory_imeis WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +

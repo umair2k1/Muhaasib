@@ -129,11 +129,13 @@ class TokenAuthenticator @Inject constructor(
             return null
         }
 
-        val path = response.request.url.encodedPath
-        if (path.startsWith("/api/auth/login")
-            || path.startsWith("/api/auth/refresh")
-            || path.startsWith("/api/auth/logout")
-            || path.startsWith("/api/devices/enroll")
+        val effectiveBaseUrl = sessionVault.getSession()?.serverBaseUrl?.takeIf { it.isNotBlank() }
+            ?: sessionVault.getServerBaseUrl()
+        val path = apiRelativePath(response.request.url, effectiveBaseUrl)
+        if (matchesApiPrefix(path, "/api/auth/login")
+            || matchesApiPrefix(path, "/api/auth/refresh")
+            || matchesApiPrefix(path, "/api/auth/logout")
+            || matchesApiPrefix(path, "/api/devices/enroll")
         ) {
             return null
         }

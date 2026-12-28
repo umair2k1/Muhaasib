@@ -136,6 +136,7 @@ internal static class SavingsHelper
     public static SavingsBalanceBreakdownDto ComputeBreakdownFromRows(
         IEnumerable<(string EntryType, decimal Debit, decimal Credit)> rows)
     {
+        decimal openingBalances = 0m;
         decimal deposits = 0m;
         decimal bonuses = 0m;
         decimal transfersIn = 0m;
@@ -151,6 +152,9 @@ internal static class SavingsHelper
             rawBalance += credit - debit;
             switch (entryType)
             {
+                case SavingsLedgerEntryType.OpeningBalance:
+                    openingBalances += credit;
+                    break;
                 case SavingsLedgerEntryType.Deposit:
                     deposits += credit;
                     break;
@@ -179,7 +183,7 @@ internal static class SavingsHelper
         }
 
         var expected = Money.Round2(
-            deposits + bonuses + transfersIn + redemptionReversals
+            openingBalances + deposits + bonuses + transfersIn + redemptionReversals
             - redemptions - withdrawals - transfersOut - udhaarSettlements);
         var roundedRaw = Money.Round2(rawBalance);
         return new SavingsBalanceBreakdownDto(
@@ -192,7 +196,8 @@ internal static class SavingsHelper
             Money.Round2(transfersOut),
             Money.Round2(udhaarSettlements),
             roundedRaw,
-            expected == roundedRaw);
+            expected == roundedRaw,
+            Money.Round2(openingBalances));
     }
 
     public static async Task<ResolvedSavingsApproval> ValidateOwnerOrApprovalAsync(

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Microsoft.Extensions.Options;
@@ -9,6 +10,7 @@ public class MinioObjectStorageService : IObjectStorageService
 {
     private readonly IAmazonS3 _client;
     private readonly ObjectStorageOptions _options;
+    private readonly ConcurrentDictionary<string, bool> _ensuredBuckets = new(StringComparer.Ordinal);
 
     public MinioObjectStorageService(IAmazonS3 client, IOptions<ObjectStorageOptions>? options = null)
     {
@@ -85,17 +87,19 @@ public class MinioObjectStorageService : IObjectStorageService
 
     private async Task EnsureBucketExistsAsync(string bucket, CancellationToken ct)
     {
+        if (_ensuredBuckets.ContainsKey(bucket))
+        {
+            return;
+        }
+
         try
         {
             await _client.PutBucketAsync(new PutBucketRequest { BucketName = bucket }, ct);
+            _ensuredBuckets[bucket] = true;
         }
         catch (AmazonS3Exception ex) when (ex.ErrorCode is "BucketAlreadyOwnedByYou" or "BucketAlreadyExists")
         {
-            // Bucket already exists, ignore
-        }
-        catch (Exception)
-        {
-            // Ignore if MinIO or permission creates another error for existing bucket
+            _ensuredBuckets[bucket] = true;
         }
     }
 }

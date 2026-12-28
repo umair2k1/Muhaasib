@@ -22,36 +22,48 @@ public class GetVariantBarcodesHandler : IRequestHandler<GetVariantBarcodesQuery
 
     public async Task<IReadOnlyList<ProductBarcodeDto>> Handle(GetVariantBarcodesQuery request, CancellationToken ct)
     {
-        var variantExists = await _db.Set<ProductVariant>()
-            .AsNoTracking()
-            .AnyAsync(v => v.Id == request.VariantId && v.ProductId == request.ProductId && v.TenantId == _scope.TenantId, ct);
+        var variantRow = await (
+            from v in _db.Set<ProductVariant>().AsNoTracking()
+            join p in _db.Set<Product>().AsNoTracking() on v.ProductId equals p.Id
+            where v.Id == request.VariantId
+                  && v.ProductId == request.ProductId
+                  && v.TenantId == _scope.TenantId
+                  && p.TenantId == _scope.TenantId
+            select new { Product = p, Variant = v })
+            .FirstOrDefaultAsync(ct);
 
-        if (!variantExists)
+        if (variantRow is null)
             throw new DomainException("variant_not_found", $"Variant '{request.VariantId}' was not found.");
 
-        return await _db.Set<ProductBarcode>()
+        var uom = variantRow.Product.ResolveEffectiveUom(variantRow.Variant);
+        var barcodes = await _db.Set<ProductBarcode>()
             .AsNoTracking()
             .Where(b => b.TenantId == _scope.TenantId && b.ProductId == request.ProductId && b.ProductVariantId == request.VariantId)
             .OrderByDescending(b => b.IsPrimary)
             .ThenBy(b => b.CreatedAt)
-            .Select(b => new ProductBarcodeDto(
-                b.Id,
-                b.ProductId,
-                b.ProductVariantId,
-                b.Barcode,
-                b.BarcodeType,
-                b.Format,
-                b.IsPrimary,
-                b.CreatedAt,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null))
             .ToListAsync(ct);
+
+        return barcodes.Select(b => new ProductBarcodeDto(
+            b.Id,
+            b.ProductId,
+            b.ProductVariantId,
+            b.Barcode,
+            b.BarcodeType,
+            b.Format,
+            b.IsPrimary,
+            b.CreatedAt,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            uom.BaseUnit,
+            uom.AllowDecimalQty,
+            uom.SecondaryUnit,
+            uom.SecondaryToBaseFactor)).ToList();
     }
 }

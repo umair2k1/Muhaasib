@@ -5,7 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.pdf.PdfRenderer
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import com.google.android.gms.tasks.Task
@@ -16,7 +18,9 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -52,7 +56,7 @@ class MlKitInvoiceOcrEngine(
     ): ExtractedInvoiceResult = withContext(Dispatchers.IO) {
         require(fileBytes.isNotEmpty()) { "Source invoice file cannot be empty." }
 
-        val canonicalMime = mimeType.substringBefore(';').trim().lowercase()
+        val canonicalMime = mimeType.substringBefore(';').trim().lowercase(Locale.ROOT)
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         var previewBitmapForAi: Bitmap? = null
         try {
@@ -124,7 +128,7 @@ class MlKitInvoiceOcrEngine(
             val result = recognizer.process(input).awaitResult()
             val page = result.toOcrPage(input.width, input.height)
             val bitmapForAi = if (captureBitmap) {
-                runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+                runCatching { decodeSampledOrientedBitmap(bytes, MAX_AI_BITMAP_DIM_PX) }.getOrNull()
             } else {
                 null
             }
@@ -206,6 +210,54 @@ class MlKitInvoiceOcrEngine(
         return OcrPage(width = pageWidth, height = pageHeight, spans = spans)
     }
 
+    private fun decodeSampledOrientedBitmap(bytes: ByteArray, maxDimPx: Int): Bitmap? {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, boundsOpts)
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = calculateInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxDimPx)
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
+        val orientation = runCatching {
+            ExifInterface(ByteArrayInputStream(bytes))
+                .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.setRotate(90f)
+                matrix.postScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.setRotate(270f)
+                matrix.postScale(-1f, 1f)
+            }
+            else -> return decoded
+        }
+
+        val oriented = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        if (oriented !== decoded && !decoded.isRecycled) {
+            decoded.recycle()
+        }
+        return oriented
+    }
+
+    private fun calculateInSampleSize(width: Int, height: Int, maxDimPx: Int): Int {
+        var sampleSize = 1
+        val longest = maxOf(width, height)
+        while (longest / sampleSize > maxDimPx) {
+            sampleSize *= 2
+        }
+        return sampleSize
+    }
+
     private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine { cont ->
         addOnSuccessListener { result ->
             if (cont.isActive) cont.resume(result)
@@ -223,6 +275,7 @@ class MlKitInvoiceOcrEngine(
         private const val TARGET_PDF_WIDTH_PX = 1600
         private const val MAX_PDF_SCALE = 3.0
         private const val MAX_BITMAP_DIM_PX = 2400
+        private const val MAX_AI_BITMAP_DIM_PX = 2048
         private const val MAX_RAW_TEXT_CHARS = 65_536
     }
 }

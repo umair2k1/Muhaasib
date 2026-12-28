@@ -181,4 +181,78 @@ class BarcodeSupportTests {
         assertEquals(1, intList.size)
         assertEquals("v1", intList[0].productVariantId)
     }
+
+    @Test
+    fun resolveEffectiveUom_prefersInventoryThenProductThenBarcodeCache() = runBlocking {
+        db.inventoryDao().insertAll(
+            listOf(
+                InventoryCacheEntity(
+                    productId = "p-inv",
+                    branchId = "b1",
+                    productName = "Basmati Rice",
+                    category = "Grains",
+                    stockQty = BigDecimal("20.5"),
+                    costPrice = BigDecimal("80.00"),
+                    effectiveSellPrice = BigDecimal("110.00"),
+                    gstRate = BigDecimal("5.00"),
+                    hsnCode = "1006",
+                    stockStatus = "InStock",
+                    lastSyncedAtEpochMs = 1000L,
+                    unitOfMeasure = "kg",
+                    allowDecimalQty = true,
+                    secondaryUnitOfMeasure = "bag",
+                    secondaryToBaseFactor = BigDecimal("25"),
+                ),
+            ),
+        )
+        db.productDao().insertAll(
+            listOf(
+                com.muhaasib.app.data.local.ProductCacheEntity(
+                    id = "p-prod",
+                    name = "Cooking Oil",
+                    category = "Oil",
+                    sellPrice = BigDecimal("150.00"),
+                    purchasePrice = BigDecimal("120.00"),
+                    gstRate = BigDecimal("5.00"),
+                    isTaxable = true,
+                    hsnCode = "1512",
+                    description = null,
+                    isActive = true,
+                    lastSyncedAtEpochMs = 1000L,
+                    unitOfMeasure = "L",
+                    allowDecimalQty = true,
+                ),
+            ),
+        )
+        db.barcodeCacheDao().insertAll(
+            listOf(
+                BarcodeCacheEntity(
+                    id = "bc-only",
+                    productId = "p-bc",
+                    productVariantId = "v-bc",
+                    barcode = "99001122",
+                    normalizedBarcode = "99001122",
+                    barcodeType = "Internal",
+                    format = "CODE128",
+                    isPrimary = true,
+                    lastSyncedAtEpochMs = 1000L,
+                    unitOfMeasure = "box",
+                    allowDecimalQty = false,
+                ),
+            ),
+        )
+
+        val invUom = barcodeRepo.resolveEffectiveUom("p-inv", "b1", "v-inv")
+        assertEquals("kg", invUom.baseUnit)
+        assertTrue(invUom.allowDecimalQty)
+        assertEquals("bag", invUom.secondaryUnit)
+        assertEquals(BigDecimal("25"), invUom.secondaryToBaseFactor)
+
+        val prodUom = barcodeRepo.resolveEffectiveUom("p-prod", "b1", "v-prod")
+        assertEquals("L", prodUom.baseUnit)
+        assertTrue(prodUom.allowDecimalQty)
+
+        val bcUom = barcodeRepo.resolveEffectiveUom("p-bc", "b1", "v-bc")
+        assertEquals("box", bcUom.baseUnit)
+    }
 }

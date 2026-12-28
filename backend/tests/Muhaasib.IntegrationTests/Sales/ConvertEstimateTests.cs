@@ -144,6 +144,7 @@ public class ConvertEstimateTests : IAsyncLifetime
             DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM role_permissions WHERE role_id = @r;
             DELETE FROM roles WHERE tenant_id = @t;
+            DELETE FROM inventory_cost_history WHERE tenant_id = @t;
             DELETE FROM inventory_movements WHERE tenant_id = @t;
             DELETE FROM inventory_imeis WHERE tenant_id = @t;
             DELETE FROM branch_inventory WHERE tenant_id = @t;
@@ -283,11 +284,11 @@ public class ConvertEstimateTests : IAsyncLifetime
             res1.StatusCode.Should().Be(HttpStatusCode.Created);
         }
 
-        // 2nd conversion with different key fails with estimate_already_converted (422)
+        // 2nd conversion with different key fails with estimate_already_converted (409)
         using (var req2 = CreateConvertRequest(estimateId, null, key2))
         {
             var res2 = await _client.SendAsync(req2);
-            res2.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+            res2.StatusCode.Should().Be(HttpStatusCode.Conflict);
             var err = await res2.Content.ReadFromJsonAsync<JsonElement>();
             err.GetProperty("code").GetString().Should().Be("estimate_already_converted");
         }

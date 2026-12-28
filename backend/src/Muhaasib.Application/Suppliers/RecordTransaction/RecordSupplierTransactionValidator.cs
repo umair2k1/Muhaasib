@@ -19,6 +19,11 @@ public class RecordSupplierTransactionValidator : AbstractValidator<RecordSuppli
 
         RuleFor(x => x.PaymentMode)
             .NotEmpty().WithMessage("Payment mode is required for Payment transaction.")
+            .Must(m => !string.IsNullOrWhiteSpace(m)
+                && SupplierPaymentMode.IsValid(m)
+                && !string.Equals(SupplierPaymentMode.Normalize(m), SupplierPaymentMode.Credit, StringComparison.Ordinal))
+            .WithErrorCode("invalid_payment_mode")
+            .WithMessage("Payment mode must be a valid non-Credit mode for Payment transactions.")
             .When(x => x.Type == SupplierTransactionType.Payment);
 
         RuleFor(x => x.PaymentMode)

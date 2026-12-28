@@ -97,6 +97,7 @@ public class EstimateCheckoutTests : IAsyncLifetime
             DELETE FROM sales WHERE tenant_id = @t;
             DELETE FROM customers WHERE tenant_id = @t;
             DELETE FROM idempotency_keys WHERE tenant_id = @t;
+            DELETE FROM inventory_cost_history WHERE tenant_id = @t;
             DELETE FROM inventory_movements WHERE tenant_id = @t;
             DELETE FROM inventory_imeis WHERE tenant_id = @t;
             DELETE FROM branch_inventory WHERE tenant_id = @t;

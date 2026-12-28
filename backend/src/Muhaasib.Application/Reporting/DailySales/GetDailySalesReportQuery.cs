@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
@@ -104,6 +105,14 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
     public async Task<DailySalesReportDto> Handle(GetDailySalesReportQuery request, CancellationToken ct)
     {
+        if (!_scope.IsAuthenticated)
+            throw new DomainException("unauthenticated", "Authentication is required.");
+
+        var canViewProfit = await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct);
+        var canViewCost = await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.InventoryCostView, ct);
+
         var tenant = await _db.Set<Tenant>()
             .Where(t => t.Id == _scope.TenantId)
             .Select(t => new { t.Timezone })
@@ -154,8 +163,8 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
         decimal revenue = metrics.Revenue;
         var salesSummary = new SalesSummaryDto(
             metrics.Revenue,
-            metrics.BuyingCost,
-            metrics.Profit,
+            canViewCost ? metrics.BuyingCost : 0m,
+            canViewProfit ? metrics.Profit : 0m,
             metrics.GstCollected,
             metrics.InvoiceCount,
             metrics.ItemsSold);
@@ -210,7 +219,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
 
         var invSummary = new InventorySummaryDto(
             TotalStockVolume: totalStockVolume,
-            StockWorthAtCost: valResult.CostValuation,
+            StockWorthAtCost: canViewCost ? valResult.CostValuation : 0m,
             RetailValuation: valResult.RetailValuation,
             LowStockCount: lowStockCount,
             OutOfStockCount: outOfStockCount);
@@ -381,7 +390,7 @@ public class GetDailySalesReportHandler : IRequestHandler<GetDailySalesReportQue
                     ItemName: l.ItemName,
                     Qty: l.Qty,
                     SellingValue: l.Taxable + l.Cgst + l.Sgst + l.Igst,
-                    CostValue: l.Qty * (l.PurchasePriceSnapshot ?? 0m),
+                    CostValue: canViewCost ? l.Qty * (l.PurchasePriceSnapshot ?? 0m) : 0m,
                     Gst: l.Cgst + l.Sgst + l.Igst,
                     Imei: l.Imei,
                     PaymentMode: s.PaymentMode);

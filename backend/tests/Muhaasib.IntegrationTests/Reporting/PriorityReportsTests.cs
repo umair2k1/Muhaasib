@@ -115,7 +115,6 @@ public class PriorityReportsTests : IAsyncLifetime
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(staffRole, _staffRoleId);
         db.Roles.AddRange(ownerRole, staffRole);
 
-        db.UserRoleAssignments.Add(UserRoleAssignment.Create(_ownerUserId, _ownerRoleId, _branchAId));
         db.UserBranches.Add(UserBranch.Create(_ownerUserId, _branchAId, isDefault: true));
         db.UserBranches.Add(UserBranch.Create(_ownerUserId, _branchBId, isDefault: false));
 
@@ -327,6 +326,9 @@ public class PriorityReportsTests : IAsyncLifetime
         db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _ownerUserId, ToUtc(_day1, 7, 0)));
 
         await db.SaveChangesAsync();
+        await db.ExecuteRawSqlAsync(
+            "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
+            new object[] { _ownerUserId, _ownerRoleId });
     }
 
     public async Task DisposeAsync()
@@ -349,6 +351,7 @@ public class PriorityReportsTests : IAsyncLifetime
             "DELETE FROM liabilities WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
             "DELETE FROM supplier_transactions WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
             "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +
             "DELETE FROM suppliers WHERE tenant_id = @tId; " +

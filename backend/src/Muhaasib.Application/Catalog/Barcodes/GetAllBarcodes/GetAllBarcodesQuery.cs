@@ -39,15 +39,8 @@ public class GetAllBarcodesHandler : IRequestHandler<GetAllBarcodesQuery, IReadO
                 b.Format,
                 b.IsPrimary,
                 b.CreatedAt,
-                ProductName = p.Name,
-                VariantName = v.Name,
-                v.Sku,
-                p.Category,
-                v.SellPrice,
-                Mrp = v.Mrp ?? p.Mrp,
-                ExchangePrice = v.ExchangePrice ?? p.ExchangePrice,
-                p.GstRate,
-                p.HsnCode
+                Product = p,
+                Variant = v
             }).ToListAsync(ct);
 
         var branchId = _branchContext.CurrentBranchId;
@@ -73,7 +66,8 @@ public class GetAllBarcodesHandler : IRequestHandler<GetAllBarcodesQuery, IReadO
                 inv ??= invLookup.GetValueOrDefault((r.ProductId, null));
             }
 
-            var effectivePrice = inv?.ResolveSellPrice(r.SellPrice) ?? r.SellPrice;
+            var effectivePrice = inv?.ResolveSellPrice(r.Variant.SellPrice) ?? r.Variant.SellPrice;
+            var uom = r.Product.ResolveEffectiveUom(r.Variant);
             return new ProductBarcodeDto(
                 r.Id,
                 r.ProductId,
@@ -83,15 +77,19 @@ public class GetAllBarcodesHandler : IRequestHandler<GetAllBarcodesQuery, IReadO
                 r.Format,
                 r.IsPrimary,
                 r.CreatedAt,
-                r.ProductName,
-                r.VariantName,
-                r.Sku,
-                r.Category,
+                r.Product.Name,
+                r.Variant.Name,
+                r.Variant.Sku,
+                r.Product.Category,
                 effectivePrice,
-                r.GstRate,
-                r.HsnCode,
-                r.Mrp,
-                r.ExchangePrice);
+                r.Product.GstRate,
+                r.Product.HsnCode,
+                r.Variant.Mrp ?? r.Product.Mrp,
+                r.Variant.ExchangePrice ?? r.Product.ExchangePrice,
+                uom.BaseUnit,
+                uom.AllowDecimalQty,
+                uom.SecondaryUnit,
+                uom.SecondaryToBaseFactor);
         }).ToList();
     }
 }

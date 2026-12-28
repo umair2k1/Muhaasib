@@ -328,7 +328,10 @@ public class CreditLimitChecker
         if (approval is null
             || approval.OperationType != ApprovalOperationTypes.CreditLimitBreach
             || approval.Decision != ApprovalDecision.Approved
-            || approval.RequesterUserId != _scope.UserId)
+            || approval.RequesterUserId != _scope.UserId
+            || !approval.ApproverUserId.HasValue
+            || approval.ApproverUserId.Value == approval.RequesterUserId
+            || !await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, approval.ApproverUserId.Value, ct))
         {
             throw new DomainValidationException(
                 "credit_limit_approval_required",

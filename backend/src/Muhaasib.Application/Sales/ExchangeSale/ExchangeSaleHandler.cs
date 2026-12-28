@@ -416,6 +416,9 @@ public class ExchangeSaleHandler : IRequestHandler<ExchangeSaleCommand, Exchange
                 listPricePerUnit: line.ListPricePerUnit > 0m ? line.ListPricePerUnit : line.StandardPricePerUnit,
                 discountAmount: line.DiscountAmount,
                 discountPercent: line.DiscountPercent,
+                unitOfMeasureSnapshot: line.UnitOfMeasure,
+                enteredQty: line.EnteredQty,
+                enteredUnit: line.EnteredUnit,
                 igst: line.LineIgst,
                 gstRateSnapshot: line.IsTaxable ? line.GstRate : 0m);
 

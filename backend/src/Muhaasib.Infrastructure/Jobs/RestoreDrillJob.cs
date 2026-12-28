@@ -26,9 +26,12 @@ public sealed class RestoreDrillJob
         _logger = logger;
     }
 
-    public async Task RunAsync(string correlationId, CancellationToken ct)
+    public async Task RunAsync(string? correlationId, CancellationToken ct)
     {
-        using (Serilog.Context.LogContext.PushProperty("CorrelationId", correlationId))
+        var effectiveCorrelationId = string.IsNullOrWhiteSpace(correlationId)
+            ? Guid.NewGuid().ToString("D")
+            : correlationId;
+        using (Serilog.Context.LogContext.PushProperty("CorrelationId", effectiveCorrelationId))
         {
             var tenantIds = await _db.Tenants.IgnoreQueryFilters()
                 .AsNoTracking()

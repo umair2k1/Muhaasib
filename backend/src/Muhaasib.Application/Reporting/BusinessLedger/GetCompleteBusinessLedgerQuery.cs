@@ -254,16 +254,11 @@ public class GetCompleteBusinessLedgerHandler : IRequestHandler<GetCompleteBusin
         // - Expense rows require Owner or expenses:manage
         // - Employee advance rows require live Owner status
         // - Liability payment rows require Owner or liabilities:manage
-        var isLiveOwner = await _db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
-            .Join(_db.Set<Role>().IgnoreQueryFilters().AsNoTracking(),
-                ura => ura.RoleId,
-                r => r.Id,
-                (ura, r) => new { ura.UserId, r.TenantId, r.IsOwner })
-            .AnyAsync(x => x.TenantId == _scope.TenantId && x.UserId == _scope.UserId && x.IsOwner, ct);
+        var isLiveOwner = await ReportAggregationHelpers.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct);
 
-        var canViewExpenses = isLiveOwner || await CashHelper.HasLiveOwnerOrPermissionAsync(
+        var canViewExpenses = isLiveOwner || await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
             _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ExpensesManage, ct);
-        var canViewLiabilities = isLiveOwner || await CashHelper.HasLiveOwnerOrPermissionAsync(
+        var canViewLiabilities = isLiveOwner || await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
             _db, _scope.TenantId, _scope.UserId, PermissionCatalog.LiabilitiesManage, ct);
         var canViewEmployeeAdvances = isLiveOwner;
 

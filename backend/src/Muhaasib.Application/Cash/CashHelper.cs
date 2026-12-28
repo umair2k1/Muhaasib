@@ -116,12 +116,16 @@ public static class CashHelper
         string permissionCode,
         CancellationToken ct)
     {
-        if (await db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
-                .Join(db.Set<Role>().IgnoreQueryFilters().AsNoTracking(),
-                    ura => ura.RoleId,
-                    r => r.Id,
-                    (ura, r) => new { ura.UserId, r.TenantId, r.IsOwner })
-                .AnyAsync(x => x.TenantId == tenantId && x.UserId == userId && x.IsOwner, ct))
+        var ownerRows = await (
+            from ura in db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
+            join r in db.Set<Role>().IgnoreQueryFilters().AsNoTracking() on ura.RoleId equals r.Id
+            join b in db.Set<Branch>().IgnoreQueryFilters().AsNoTracking() on ura.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where r.TenantId == tenantId && ura.UserId == userId && r.IsOwner
+            select new { BranchId = b == null ? (Guid?)null : b.Id })
+            .ToListAsync(ct);
+
+        if (ownerRows.Any(x => x.BranchId == null))
         {
             return true;
         }
@@ -412,7 +416,7 @@ public static class CashHelper
         if (!string.IsNullOrWhiteSpace(paymentMode))
         {
             var mode = paymentMode.Trim();
-            var modeOk = mode switch
+            bool? modeOk = mode switch
             {
                 _ when string.Equals(mode, PaymentMode.Cash, StringComparison.OrdinalIgnoreCase)
                     => account.AccountType == FinancialAccountType.ShopCash,
@@ -425,10 +429,17 @@ public static class CashHelper
                 _ when string.Equals(mode, ExpensePaymentMode.BankTransfer, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(mode, ExpensePaymentMode.Cheque, StringComparison.OrdinalIgnoreCase)
                     => account.AccountType == FinancialAccountType.Bank,
-                _ => true
+                _ => null
             };
 
-            if (!modeOk)
+            if (modeOk is null)
+            {
+                throw new DomainValidationException(
+                    "invalid_payment_mode",
+                    $"Payment mode '{mode}' cannot be used with a financial payment account.");
+            }
+
+            if (!modeOk.Value)
             {
                 throw new DomainValidationException(
                     "payment_account_mode_mismatch",

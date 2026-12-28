@@ -36,19 +36,23 @@ public class BranchContextMiddleware
             || HttpMethods.IsDelete(context.Request.Method);
 
         Guid? branchId = null;
-        if (context.Request.Headers.TryGetValue(HeaderName, out var headerVal) && Guid.TryParse(headerVal, out var parsed))
+        if (context.Request.Headers.TryGetValue(HeaderName, out var headerVal) && !string.IsNullOrWhiteSpace(headerVal))
         {
+            if (!Guid.TryParse(headerVal, out var parsed) || parsed == Guid.Empty)
+            {
+                throw new DomainException("invalid_branch_id", "X-Branch-Id header must be a valid non-empty UUID.");
+            }
             branchId = parsed;
         }
         else
         {
-            await using var tx = await db.Database.BeginTransactionAsync();
+            await using var tx = await db.Database.BeginTransactionAsync(context.RequestAborted);
             var defaultBranch = await db.Set<UserBranch>().IgnoreQueryFilters()
                 .Where(ub => ub.UserId == scope.UserId)
                 .OrderByDescending(ub => ub.IsDefault)
                 .Select(ub => (Guid?)ub.BranchId)
-                .FirstOrDefaultAsync();
-            await tx.CommitAsync();
+                .FirstOrDefaultAsync(context.RequestAborted);
+            await tx.CommitAsync(context.RequestAborted);
             branchId = defaultBranch;
         }
 

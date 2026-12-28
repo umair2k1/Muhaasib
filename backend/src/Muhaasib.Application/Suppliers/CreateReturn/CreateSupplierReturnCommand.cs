@@ -25,7 +25,7 @@ public record CreateSupplierReturnCommand(
     Guid? PurchaseId = null,
     string? SupplierGstin = null,
     string? PlaceOfSupplyStateCode = null)
-    : IRequest<CreateSupplierReturnResult>, IRequiresPermission, IIdempotentRequest
+    : IRequest<CreateSupplierReturnResult>, IRequiresPermission, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "purchases:manage";
     public string? IdempotencyKey { get; init; }

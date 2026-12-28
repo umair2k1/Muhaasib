@@ -26,7 +26,7 @@ object InvoiceNumberFormatter {
     fun formatFyConsecutive(branchCode: String, fyLabel: String, sequence: Int): String {
         require(branchCode.isNotBlank()) { "Branch code is required." }
         require(sequence > 0) { "Invoice sequence must be positive." }
-        val formatted = "${branchCode.trim().uppercase()}/${fyLabel.trim()}/${sequence.toString().padStart(6, '0')}"
+        val formatted = "${branchCode.trim().uppercase(java.util.Locale.ROOT)}/${fyLabel.trim()}/${sequence.toString().padStart(6, '0')}"
         require(formatted.length <= 16) {
             "Invoice number '$formatted' exceeds the 16-character Rule 46(b) limit."
         }

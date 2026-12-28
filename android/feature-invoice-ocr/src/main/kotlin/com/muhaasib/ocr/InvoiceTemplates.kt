@@ -29,8 +29,16 @@ object InvoiceTemplates {
     private val gstinRegex = Regex("""\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b""")
     private val phoneRegex = Regex("""(?:\+91[\s\-]?)?\b([6-9]\d{9})\b""")
     private val hsnTokenRegex = Regex("""\b(\d{4}|\d{6}|\d{8})\b""")
-    private val percentRegex = Regex("""(\d{1,2}(?:\.\d{1,2})?)\s*%""")
-    private val parenPercentRegex = Regex("""\(\s*(\d{1,2}(?:\.\d{1,2})?)\s*%\s*\)""")
+    private val percentRegex = Regex("""(?<![\d.])(\d{1,3}(?:\.\d{1,2})?)\s*%""")
+    private val parenPercentRegex = Regex("""\(\s*(\d{1,3}(?:\.\d{1,2})?)\s*%\s*\)""")
+    private val barePercentTokenRegex = Regex("""(?<![\d.,A-Za-z₹])(\d{1,3}(?:\.\d{1,2})?)(?![\d.,%A-Za-z₹])""")
+    private val currencyMarkerRegex = Regex("""(?:₹|\brs\.?|\binr\b)""", RegexOption.IGNORE_CASE)
+    private val freightLabelBoundaryRegex = Regex("""\b(?:freig(?:ht)?|shipping|transport(?:ation)?(?:\s+charges?)?)\b""", RegexOption.IGNORE_CASE)
+    private val freightMetadataNoiseRegex = Regex("""\b(?:veh(?:icle)?|lr|gr|eway|e-way|docket|cn|challan|phone|ph|mob(?:ile)?|tel|contact|transporter|gstin|id)\b""", RegexOption.IGNORE_CASE)
+    private val explicitCurrencyAmountRegex = Regex("""(?:₹|rs\.?|inr)\s*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,2})?|[0-9]+(?:\.[0-9]{1,2})?)(?!\s*%)""", RegexOption.IGNORE_CASE)
+    private val plateTokenRegex = Regex("""\b[A-Z]{2}[\s\-]?\d{1,2}[\s\-]?[A-Z]{1,3}[\s\-]?\d{3,4}\b""", RegexOption.IGNORE_CASE)
+    private val activeIgstRegex = Regex("""\bigst\b\s*(?:@?\s*(?:[1-9]\d*(?:\.\d{1,2})?|0?\.[1-9]\d*)\s*%|[:\-]?\s*(?:₹|rs\.?|inr)?\s*(?:[1-9]\d*(?:,\d{2,3})*(?:\.\d{1,2})?|0?\.[1-9]\d*)(?!\s*%))""", RegexOption.IGNORE_CASE)
+    private val activeCgstSgstRegex = Regex("""\b(?:cgst|sgst)\b\s*(?:@?\s*(?:[1-9]\d*(?:\.\d{1,2})?|0?\.[1-9]\d*)\s*%|[:\-]?\s*(?:₹|rs\.?|inr)?\s*(?:[1-9]\d*(?:,\d{2,3})*(?:\.\d{1,2})?|0?\.[1-9]\d*)(?!\s*%))""", RegexOption.IGNORE_CASE)
     private val decimalNumberRegex = Regex("""(\(\s*-\s*\)|-\s*)?(?:₹|rs\.?|inr)?\s*([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)(?!\s*%)""", RegexOption.IGNORE_CASE)
     private val dateIsoRegex = Regex("""\b(20\d{2})[/\-.](\d{1,2})[/\-.](\d{1,2})\b""")
     private val dateDmyNumericRegex = Regex("""\b(\d{1,2})[/\-.](\d{1,2})[/\-.](20\d{2})\b""")
@@ -57,10 +65,13 @@ object InvoiceTemplates {
     )
 
     private val footerStopKeywords = listOf(
-        "sub total", "subtotal", "gross amount", "net amount", "grand total", "calculated total",
+        "sub total", "subtotal", "gross amount", "net amount", "net payable", "grand total",
+        "invoice total", "bill total", "total payable", "amount payable", "calculated total",
         "total amount", "total item", "total weight", "total quantity", "total qty",
         "output cgst", "output sgst", "output igst", "add : cgst", "add: cgst", "add : sgst", "add: sgst",
+        "add : igst", "add: igst",
         "add : freig", "add: freig", "add : packing", "add: packing", "less : round", "less: round",
+        "less: disc", "less : disc", "less disc",
         "less rounded", "round off", "rounded off", "r/off", "cgst expense", "sgst expense",
         "amount chargeable", "bill amount", "bill balance", "old bal", "pre.bal", "pre bal",
         "in words", "declaration", "terms & condition", "company's bank", "bank details",
@@ -96,6 +107,7 @@ object InvoiceTemplates {
         val footerDiscount: BigDecimal? = null,
         val invoiceGstRate: BigDecimal? = null,
         val printedBillTotal: BigDecimal? = null,
+        val isInterState: Boolean = false,
     )
 
     fun parse(document: OcrDocument): ParsedInvoiceHeader {
@@ -121,6 +133,7 @@ object InvoiceTemplates {
                 purchaseDiscount = fallback.purchaseDiscount,
                 otherAdjustments = fallback.otherAdjustments,
                 printedBillTotal = fallback.printedBillTotal,
+                isInterState = detectInterStateFromText(rawText),
             )
             return fallback.copy(
                 supplierGstin = fallback.supplierGstin ?: gstin,
@@ -174,13 +187,19 @@ object InvoiceTemplates {
             ?.let(InvoiceMathVerifier::round2)
 
         val classification = if (isUnbilled || invoiceNo.isNullOrBlank()) "UNBILLED" else "INVOICED"
+        val finalLines = if (classification == "UNBILLED") {
+            parsedLines.map { it.copy(isTaxCreditable = false) }
+        } else {
+            parsedLines
+        }
 
         val verification = InvoiceMathVerifier.verify(
-            lines = parsedLines,
+            lines = finalLines,
             freight = footer.freight,
             purchaseDiscount = purchaseDiscount,
             otherAdjustments = otherAdjustments,
             printedBillTotal = footer.printedBillTotal,
+            isInterState = footer.isInterState,
         )
 
         return ParsedInvoiceHeader(
@@ -194,7 +213,7 @@ object InvoiceTemplates {
             purchaseDiscount = purchaseDiscount,
             otherAdjustments = otherAdjustments,
             printedBillTotal = footer.printedBillTotal,
-            lines = parsedLines,
+            lines = finalLines,
             templateId = templateId,
             mathVerified = verification.verified,
             mathDiscrepancy = verification.discrepancy,
@@ -450,7 +469,9 @@ object InvoiceTemplates {
                     val mrp = parseAmount(mrpCell, isDotMatrix) ?: parseAmount(rateCell, isDotMatrix) ?: BigDecimal.ZERO
                     val taxableAmt = parseAmount(cols[ColumnRole.TAXABLE_AMOUNT].orEmpty(), isDotMatrix)
                     val totalTaxCell = cols[ColumnRole.TOTAL_TAX].orEmpty()
-                    val gstFromParens = parenPercentRegex.find(totalTaxCell)?.groupValues?.getOrNull(1)?.let(::parseDecimalSafe)
+                    val gstFromParens = parenPercentRegex.find(totalTaxCell)?.groupValues?.getOrNull(1)
+                        ?.let(::parseDecimalSafe)
+                        ?.takeIf { it in BigDecimal.ZERO..HUNDRED }
                     val gstFromRatio = if (gstFromParens == null && taxableAmt != null && taxableAmt > BigDecimal.ZERO) {
                         parseAmount(totalTaxCell, isDotMatrix)?.let { taxVal ->
                             InvoiceMathVerifier.snapToGstSlab(
@@ -603,6 +624,8 @@ object InvoiceTemplates {
 
     private fun isFooterBoundary(lower: String, rowIdx: Int, rows: List<OcrRow>): Boolean {
         if (footerStopKeywords.any { lower.contains(it) }) return true
+        if (Regex("""^(?:disc(?:ount)?\.?\s*[:\-]?|less\s*[:\-]?\s*disc(?:ount)?\.?)\s""").containsMatchIn(lower)) return true
+        if (Regex("""^(?:add\s*[:\-]?\s*)?(?:freig(?:ht)?|shipping|transport(?:ation)?(?:\s+charges?)?)\b""").containsMatchIn(lower)) return true
         // Tally's "Total  3 NOS  ₹ 8,935.00" or "Total  1 PC  2,950.00" line.
         if (Regex("""^total\b""").containsMatchIn(lower) && !lower.contains("total item")) return true
         // Dot-matrix Mahalaxmi-Anjali: standalone subtotal followed by Less Rounded Off.
@@ -634,20 +657,27 @@ object InvoiceTemplates {
             if (lower.contains("bank name") || lower.contains("declaration") || lower.contains("terms &")) break
 
             // Capture invoice-level tax rate (e.g., Busy Metals "Add : CGST @ 2.50 %  291.83").
-            if (lower.contains("cgst") && !lower.contains("total")) {
-                percentRegex.find(lower)?.groupValues?.getOrNull(1)?.let(::parseDecimalSafe)?.let { cgstRate = it }
+            val rowTaxAmt = extractLastAmount(text, isDotMatrix)
+            val rowTaxNonZero = rowTaxAmt == null || rowTaxAmt.compareTo(BigDecimal.ZERO) != 0
+            if (lower.contains("cgst") && !lower.contains("total") && rowTaxNonZero) {
+                percentRegex.find(lower)?.groupValues?.getOrNull(1)?.let(::parseDecimalSafe)
+                    ?.takeIf { it in BigDecimal.ZERO..HUNDRED }
+                    ?.let { cgstRate = it }
             }
-            if (lower.contains("sgst") && !lower.contains("total")) {
-                percentRegex.find(lower)?.groupValues?.getOrNull(1)?.let(::parseDecimalSafe)?.let { sgstRate = it }
+            if (lower.contains("sgst") && !lower.contains("total") && rowTaxNonZero) {
+                percentRegex.find(lower)?.groupValues?.getOrNull(1)?.let(::parseDecimalSafe)
+                    ?.takeIf { it in BigDecimal.ZERO..HUNDRED }
+                    ?.let { sgstRate = it }
             }
-            if (lower.contains("igst") && !lower.contains("total")) {
-                percentRegex.find(lower)?.groupValues?.getOrNull(1)?.let(::parseDecimalSafe)?.let { igstRate = it }
+            if (lower.contains("igst") && !lower.contains("total") && rowTaxNonZero) {
+                percentRegex.find(lower)?.groupValues?.getOrNull(1)?.let(::parseDecimalSafe)
+                    ?.takeIf { it in BigDecimal.ZERO..HUNDRED }
+                    ?.let { igstRate = it }
             }
 
             when {
-                lower.contains("freig") || lower.contains("freight") || lower.contains("shipping") ||
-                    (lower.contains("transport") && decimalNumberRegex.containsMatchIn(text)) -> {
-                    extractLastAmount(text, isDotMatrix)?.let { freight = it.abs() }
+                freightLabelBoundaryRegex.containsMatchIn(text) -> {
+                    extractFreightAmount(text, isDotMatrix)?.let { freight = it.abs() }
                 }
 
                 lower.contains("packing") -> {
@@ -662,14 +692,17 @@ object InvoiceTemplates {
                     }
                 }
 
-                (lower.startsWith("disc") || lower.contains(" disc.") || lower.contains(" discount")) &&
+                (lower.startsWith("disc") || lower.contains(" disc.") || lower.contains(" discount") ||
+                    lower.contains("less: disc") || lower.contains("less : disc") || lower.contains("less disc")) &&
                     !lower.contains("trade disc") && !lower.contains("other disc") && !lower.contains("special disc") -> {
                     extractLastAmount(text, isDotMatrix)?.let { amt ->
-                        if (amt >= BigDecimal.ZERO) footerDiscount = amt
+                        footerDiscount = amt.abs()
                     }
                 }
 
-                lower.contains("grand total") || lower.contains("net amount") ||
+                lower.contains("grand total") || lower.contains("net amount") || lower.contains("net payable") ||
+                    lower.contains("invoice total") || lower.contains("bill total") ||
+                    lower.contains("total payable") || lower.contains("amount payable") ||
                     lower.contains("bill balance") || lower.contains("calculated total") ||
                     Regex("""\btotal\s*:""").containsMatchIn(lower) ||
                     Regex("""\btotal\s+amount\b""").containsMatchIn(lower) ||
@@ -688,6 +721,7 @@ object InvoiceTemplates {
             }
         }
 
+        val isInterState = igstRate != null && igstRate!! > BigDecimal.ZERO && cgstRate == null && sgstRate == null
         val invoiceGstRate = when {
             igstRate != null && igstRate!! > BigDecimal.ZERO -> igstRate
             cgstRate != null && sgstRate != null -> cgstRate!!.add(sgstRate!!)
@@ -703,6 +737,7 @@ object InvoiceTemplates {
             footerDiscount = footerDiscount?.let(InvoiceMathVerifier::round2),
             invoiceGstRate = invoiceGstRate?.let(InvoiceMathVerifier::round2),
             printedBillTotal = printedTotal?.let(InvoiceMathVerifier::round2),
+            isInterState = isInterState,
         )
     }
 
@@ -859,10 +894,40 @@ object InvoiceTemplates {
         return cleaned.replace(Regex("""\s+"""), " ").trim()
     }
 
-    private fun parseQtyAndUnit(raw: String, isDotMatrix: Boolean): Pair<BigDecimal?, String?> {
+    internal fun detectInterStateFromText(rawText: String): Boolean {
+        if (!activeIgstRegex.containsMatchIn(rawText)) return false
+        return !activeCgstSgstRegex.containsMatchIn(rawText)
+    }
+
+    private fun extractFreightAmount(text: String, isDotMatrix: Boolean): BigDecimal? {
+        val labelMatch = freightLabelBoundaryRegex.find(text) ?: return null
+        val afterLabel = text.substring(labelMatch.range.last + 1)
+        if (afterLabel.isBlank()) return null
+        val cleaned = if (isDotMatrix) fixDotMatrixDigits(afterLabel) else afterLabel
+        val explicitCurrency = explicitCurrencyAmountRegex.findAll(cleaned).lastOrNull()
+        if (explicitCurrency != null) {
+            return parseDecimalSafe(explicitCurrency.groupValues[1])?.abs()
+        }
+        if (freightMetadataNoiseRegex.containsMatchIn(text)) return null
+        val withoutPlates = plateTokenRegex.replace(cleaned, " ")
+        val candidate = decimalNumberRegex.findAll(withoutPlates).lastOrNull { match ->
+            val start = match.range.first
+            val end = match.range.last
+            val charBefore = if (start > 0) withoutPlates[start - 1] else ' '
+            val charAfter = if (end + 1 < withoutPlates.length) withoutPlates[end + 1] else ' '
+            val attachedToAlphaNum = charBefore.isLetterOrDigit() || charAfter.isLetterOrDigit()
+            val rawNum = match.groupValues[2]
+            val digitsOnly = rawNum.filter { it.isDigit() }
+            val looksLikePhone = !rawNum.contains('.') && digitsOnly.length >= 10
+            !attachedToAlphaNum && !looksLikePhone
+        } ?: return null
+        return parseDecimalSafe(candidate.groupValues[2])?.abs()
+    }
+
+    internal fun parseQtyAndUnit(raw: String, isDotMatrix: Boolean): Pair<BigDecimal?, String?> {
         if (raw.isBlank()) return null to null
         val cleaned = if (isDotMatrix) fixDotMatrixDigits(raw) else raw
-        val match = Regex("""([0-9]+(?:\.[0-9]{1,3})?)\s*([A-Za-z.]{1,6})?""").find(cleaned)
+        val match = Regex("""([0-9]{1,3}(?:,[0-9]{2,3})+(?:\.[0-9]{1,3})?|[0-9]+(?:\.[0-9]{1,3})?)\s*([A-Za-z.]{1,6})?""").find(cleaned)
             ?: return null to null
         val qty = parseDecimalSafe(match.groupValues[1]) ?: return null to null
         val unit = match.groupValues[2].trim().takeIf { it.isNotEmpty() }
@@ -893,11 +958,19 @@ object InvoiceTemplates {
         return if (negative) num.negate() else num
     }
 
-    private fun parsePercent(raw: String, isDotMatrix: Boolean): BigDecimal? {
+    internal fun parsePercent(raw: String, isDotMatrix: Boolean): BigDecimal? {
         if (raw.isBlank()) return null
         val cleaned = if (isDotMatrix) fixDotMatrixDigits(raw) else raw
-        val match = percentRegex.find(cleaned) ?: Regex("""(\d{1,2}(?:\.\d{1,2})?)""").find(cleaned) ?: return null
-        return parseDecimalSafe(match.groupValues[1])
+        val pctMatch = percentRegex.find(cleaned)
+        if (pctMatch != null) {
+            return parseDecimalSafe(pctMatch.groupValues[1])
+                ?.takeIf { it >= BigDecimal.ZERO && it <= HUNDRED }
+        }
+        if (cleaned.contains('%')) return null
+        if (currencyMarkerRegex.containsMatchIn(cleaned) || cleaned.any { it.isLetter() }) return null
+        val bareMatch = barePercentTokenRegex.find(cleaned) ?: return null
+        return parseDecimalSafe(bareMatch.groupValues[1])
+            ?.takeIf { it >= BigDecimal.ZERO && it <= HUNDRED }
     }
 
     private fun parseDecimalSafe(raw: String): BigDecimal? =

@@ -200,6 +200,7 @@ fun SettingsAndDevicesScreen(
     }
 
     val btNoneMessage = stringResource(R.string.settings_printer_bt_none)
+    val btPermissionDeniedMessage = stringResource(R.string.bt_permission_denied)
     val btPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -214,7 +215,7 @@ fun SettingsAndDevicesScreen(
                 }
                 .onFailure { printerStatusMsg = it.message }
         } else {
-            printerStatusMsg = "Bluetooth permission denied."
+            printerStatusMsg = btPermissionDeniedMessage
         }
     }
 
@@ -944,7 +945,7 @@ fun SettingsAndDevicesScreen(
                                 shopName = state.shopProfile?.shopName ?: activeBranchName,
                                 branchName = activeBranchName,
                                 dateTimeText = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Kolkata"))
-                                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
+                                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.ROOT)),
                             )
                             scope.launch {
                                 OfflineReceiptPdfGenerator.printReceipt(context, cfg, testReceipt)
@@ -1231,7 +1232,7 @@ private fun SettingsCardContainer(
     }
 }
 
-private fun deviceStatusTone(status: String?): StatusTone = when (status?.lowercase()) {
+private fun deviceStatusTone(status: String?): StatusTone = when (status?.lowercase(java.util.Locale.ROOT)) {
     "approved", "active" -> StatusTone.SUCCESS
     "pending" -> StatusTone.WARNING
     "rejected", "revoked" -> StatusTone.ERROR
@@ -1453,7 +1454,7 @@ private fun BranchEditorSheet(
                 if (editingBranch == null) {
                     OutlinedTextField(
                         value = code,
-                        onValueChange = { code = it.uppercase() },
+                        onValueChange = { code = it.uppercase(java.util.Locale.ROOT) },
                         label = { Text(stringResource(R.string.settings_field_branch_code)) },
                         singleLine = true,
                         shape = MaterialTheme.shapes.medium,

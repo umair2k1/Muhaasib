@@ -105,6 +105,60 @@ public class CategoryAttributeAndVariantTests
         negPrice.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_sell_price");
     }
 
+    [Fact]
+    public void ProductVariant_Rehydrate_ValidatesSecondaryUnitWhenBaseUnitIsNull()
+    {
+        var createdAt = new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero);
+
+        var orphanFactor = () => ProductVariant.Rehydrate(
+            Guid.NewGuid(), TenantId, ProductId, "SKU-2", "Pack", 100m, 80m,
+            null, false, true, createdAt,
+            unitOfMeasure: null, secondaryUnitOfMeasure: null, secondaryToBaseFactor: 12m);
+        orphanFactor.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_unit_conversion_factor");
+
+        var negativeFactor = () => ProductVariant.Rehydrate(
+            Guid.NewGuid(), TenantId, ProductId, "SKU-3", "Pack", 100m, 80m,
+            null, false, true, createdAt,
+            unitOfMeasure: null, secondaryUnitOfMeasure: "box", secondaryToBaseFactor: -2m);
+        negativeFactor.Should().Throw<DomainValidationException>().Which.Code.Should().Be("invalid_unit_conversion_factor");
+    }
+
+    [Fact]
+    public void CatalogEntities_Rehydrate_PreserveIdsAndFields()
+    {
+        var createdAt = new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero);
+        var categoryId = Guid.NewGuid();
+        var attrId = Guid.NewGuid();
+        var productId = Guid.NewGuid();
+        var variantId = Guid.NewGuid();
+        var barcodeId = Guid.NewGuid();
+        var userId = Guid.NewGuid();
+
+        var category = ProductCategory.Rehydrate(categoryId, TenantId, "Cookware", "Pots and pans", true, createdAt);
+        category.Id.Should().Be(categoryId);
+        category.Name.Should().Be("Cookware");
+        category.Description.Should().Be("Pots and pans");
+
+        var attr = CategoryAttribute.Rehydrate(
+            attrId, TenantId, categoryId, "material", "Material", AttributeDataTypes.Enum,
+            true, null, new[] { "Steel", "Iron" }, 2, createdAt);
+        attr.Id.Should().Be(attrId);
+        attr.CategoryId.Should().Be(categoryId);
+        attr.AllowedValues.Should().Equal("Steel", "Iron");
+
+        var product = Product.Rehydrate(
+            productId, TenantId, "Pan", "Cookware", 500m, 300m, 18m, true,
+            "7323", null, true, createdAt, categoryId: categoryId);
+        product.CategoryId.Should().Be(categoryId);
+
+        var barcode = ProductBarcode.Rehydrate(
+            barcodeId, TenantId, productId, variantId, "8906191452821",
+            BarcodeTypes.Manufacturer, BarcodeFormats.Ean13, true, userId, createdAt);
+        barcode.Id.Should().Be(barcodeId);
+        barcode.NormalizedBarcode.Should().Be("8906191452821");
+        barcode.CreatedByUserId.Should().Be(userId);
+    }
+
     private static ProductCategory BuildPressureCookerCategory()
     {
         var category = ProductCategory.Create(TenantId, "Pressure Cooker");

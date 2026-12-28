@@ -126,7 +126,7 @@ public class SaleTests
     public void ApplyPayment_UpToGrandTotal_ShouldSucceed()
     {
         var sale = Sale.CreateTaxInvoice(
-            _tenantId, _branchId, "INV-006", DateTimeOffset.UtcNow,
+            _tenantId, _branchId, "INV-006", new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero),
             customerId: null, customerName: null, customerGstin: null,
             totalTaxable: 1000m, totalCgst: 90m, totalSgst: 90m,
             grandTotal: 1180m, discount: 0m, amountPaid: 1000m,
@@ -135,5 +135,37 @@ public class SaleTests
 
         sale.ApplyPayment(180m);
         sale.AmountPaid.Should().Be(1180m);
+    }
+
+    [Fact]
+    public void CreateTaxInvoice_RejectsNegativeMonetaryFields()
+    {
+        var saleDate = new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero);
+        var act = () => Sale.CreateTaxInvoice(
+            _tenantId, _branchId, "INV-NEG", saleDate,
+            null, null, null,
+            totalTaxable: -1m, totalCgst: 0m, totalSgst: 0m,
+            grandTotal: 0m, discount: 0m, amountPaid: 0m,
+            null, null, null, _userId);
+
+        act.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_sale_amount");
+    }
+
+    [Fact]
+    public void ApplyPayment_And_ApplyExchangeCredit_RejectNonActiveSale()
+    {
+        var saleDate = new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero);
+        var voided = Sale.CreateTaxInvoice(
+            _tenantId, _branchId, "INV-V", saleDate,
+            null, null, null, 100m, 9m, 9m, 118m, 0m, 0m,
+            null, null, null, _userId);
+        voided.MarkVoided();
+
+        var payAct = () => voided.ApplyPayment(10m);
+        payAct.Should().Throw<DomainValidationException>().Which.Code.Should().Be("sale_not_active");
+
+        var exAct = () => voided.ApplyExchangeCredit(10m);
+        exAct.Should().Throw<DomainValidationException>().Which.Code.Should().Be("sale_not_active");
     }
 }

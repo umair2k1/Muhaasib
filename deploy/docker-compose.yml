@@ -61,8 +61,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=storeos;Username=storeos;Password=storeos_dev_password"
-      ConnectionStrings__Reporting: "Host=postgres;Port=5432;Database=storeos;Username=storeos;Password=storeos_dev_password"
+      ConnectionStrings__Default: "Host=postgres;Port=5432;Database=storeos;Username=storeos_app;Password=storeos_app_dev_password"
+      ConnectionStrings__Reporting: "Host=postgres;Port=5432;Database=storeos;Username=storeos_app;Password=storeos_app_dev_password"
     ports:
       - "5000:8080"
 

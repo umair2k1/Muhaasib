@@ -53,6 +53,12 @@ public class LiabilityConfiguration : IEntityTypeConfiguration<Liability>
             .HasDefaultValueSql("now()")
             .IsRequired();
 
+        builder.Property(l => l.RowVersion)
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .ValueGeneratedOnAddOrUpdate()
+            .IsConcurrencyToken();
+
         builder.HasIndex(l => new { l.TenantId, l.Status })
             .HasDatabaseName("ix_liabilities_tenant_status");
     }

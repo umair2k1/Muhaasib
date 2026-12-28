@@ -135,6 +135,7 @@ public class CheckoutContentionTests : IAsyncLifetime
             DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM role_permissions WHERE role_id = @r;
             DELETE FROM roles WHERE tenant_id = @t;
+            DELETE FROM inventory_cost_history WHERE tenant_id = @t;
             DELETE FROM inventory_movements WHERE tenant_id = @t;
             DELETE FROM inventory_imeis WHERE tenant_id = @t;
             DELETE FROM branch_inventory WHERE tenant_id = @t;

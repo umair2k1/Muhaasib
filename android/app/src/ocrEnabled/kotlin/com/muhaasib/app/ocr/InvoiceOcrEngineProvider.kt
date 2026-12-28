@@ -87,7 +87,7 @@ object InvoiceOcrEngineProvider {
             val status = engine.checkAiStatus()
             return OcrAiEligibilityInfo(
                 moduleCompiledIn = true,
-                ramEligible = status.availability != com.muhaasib.ocr.OnDeviceAiAvailability.LOW_RAM,
+                ramEligible = status.eligible,
                 availability = status.availability.name,
                 totalRamGbDisplay = status.totalRamGbDisplay,
                 message = status.message,

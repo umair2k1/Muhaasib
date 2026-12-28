@@ -2103,4 +2103,14 @@
     <string name="ocr_line_discount_label">लाइन छूट</string>
     <string name="ocr_create_new_product_name_required">समीक्षा सहेजने से पहले हर नए उत्पाद का नाम लिखें।</string>
     <string name="ocr_ai_status_checking">डिवाइस RAM और AICore की जाँच हो रही है…</string>
+    <string name="bt_permission_denied">Bluetooth अनुमति अस्वीकार कर दी गई। Android सेटिंग्स में पास के उपकरणों की अनुमति दें।</string>
+    <string name="ocr_file_read_or_too_large">फ़ाइल पढ़ी नहीं जा सकी या फ़ाइल 10 MB की सीमा से अधिक है।</string>
+    <string name="ocr_draft_line_count">%1$d पंक्तियाँ</string>
+    <string name="ocr_draft_line_count_uncertain">%1$d पंक्तियाँ • %2$d अनिश्चित</string>
+    <string name="ocr_sha256_label">SHA-256: %1$s…</string>
+    <string name="ocr_confirm_invoice_summary">बिल: %1$s • %2$s</string>
+    <string name="ocr_confirm_lines_summary">पंक्तियाँ: %1$d</string>
+    <string name="ocr_offline_preview_heading">ऑफ़लाइन OCR पूर्वावलोकन (अभी सहेजा नहीं गया)</string>
+    <string name="ocr_offline_preview_line_meta">मात्रा %1$s %2$s • दर %3$s • GST %4$s%%</string>
+    <string name="ocr_disabled_message">सेटिंग्स में इनवॉइस OCR बंद है।</string>
 </resources>

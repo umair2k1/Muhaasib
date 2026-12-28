@@ -12,6 +12,7 @@ import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.ClockProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.safeApiCall
+import com.muhaasib.app.core.uom.EffectiveUom
 import com.muhaasib.app.data.local.BarcodeCacheDao
 import com.muhaasib.app.data.local.BarcodeCacheEntity
 import com.muhaasib.app.data.local.InventoryDao
@@ -22,6 +23,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -50,18 +52,42 @@ class BarcodeRepository @Inject constructor(
         when (res) {
             is AppResult.Failure -> res
             is AppResult.Success -> {
+                val uomCache = mutableMapOf<String, EffectiveUom>()
                 val entities = res.value.mapNotNull { dto ->
                     val id = dto.id ?: return@mapNotNull null
                     val productId = dto.productId ?: return@mapNotNull null
                     val variantId = dto.productVariantId ?: return@mapNotNull null
                     val barcode = dto.barcode?.trim().orEmpty()
                     if (barcode.isEmpty()) return@mapNotNull null
+                    val uom = uomCache.getOrPut(productId) {
+                        val inv = if (!effectiveBranchId.isNullOrBlank()) {
+                            inventoryDao.getByProductAndBranch(effectiveBranchId, productId)
+                        } else {
+                            null
+                        }
+                        val prod = if (inv == null) productDao.getById(productId) else null
+                        when {
+                            inv != null -> EffectiveUom(
+                                baseUnit = inv.unitOfMeasure,
+                                allowDecimalQty = inv.allowDecimalQty,
+                                secondaryUnit = inv.secondaryUnitOfMeasure,
+                                secondaryToBaseFactor = inv.secondaryToBaseFactor,
+                            )
+                            prod != null -> EffectiveUom(
+                                baseUnit = prod.unitOfMeasure,
+                                allowDecimalQty = prod.allowDecimalQty,
+                                secondaryUnit = prod.secondaryUnitOfMeasure,
+                                secondaryToBaseFactor = prod.secondaryToBaseFactor,
+                            )
+                            else -> EffectiveUom()
+                        }
+                    }
                     BarcodeCacheEntity(
                         id = id,
                         productId = productId,
                         productVariantId = variantId,
                         barcode = barcode,
-                        normalizedBarcode = barcode.uppercase(),
+                        normalizedBarcode = barcode.uppercase(Locale.ROOT),
                         barcodeType = dto.barcodeType ?: "Manufacturer",
                         format = dto.format ?: "CODE128",
                         isPrimary = dto.isPrimary ?: false,
@@ -74,6 +100,10 @@ class BarcodeRepository @Inject constructor(
                         gstRate = dto.gstRate,
                         hsnCode = dto.hsnCode,
                         syncedBranchId = effectiveBranchId,
+                        unitOfMeasure = uom.baseUnit,
+                        allowDecimalQty = uom.allowDecimalQty,
+                        secondaryUnitOfMeasure = uom.secondaryUnit,
+                        secondaryToBaseFactor = uom.secondaryToBaseFactor,
                         mrp = dto.mrp,
                         exchangePrice = dto.exchangePrice,
                     )
@@ -122,11 +152,54 @@ class BarcodeRepository @Inject constructor(
         AppResult.Success(resolveFromLocalCache(trimmed, branchId))
     }
 
+    suspend fun resolveEffectiveUom(
+        productId: String,
+        branchId: String?,
+        productVariantId: String? = null,
+    ): EffectiveUom = withContext(ioDispatcher) {
+        val inv = if (!branchId.isNullOrBlank()) {
+            inventoryDao.getByProductAndBranch(branchId, productId)
+        } else {
+            null
+        }
+        if (inv != null) {
+            return@withContext EffectiveUom(
+                baseUnit = inv.unitOfMeasure,
+                allowDecimalQty = inv.allowDecimalQty,
+                secondaryUnit = inv.secondaryUnitOfMeasure,
+                secondaryToBaseFactor = inv.secondaryToBaseFactor,
+            )
+        }
+        val prod = productDao.getById(productId)
+        if (prod != null) {
+            return@withContext EffectiveUom(
+                baseUnit = prod.unitOfMeasure,
+                allowDecimalQty = prod.allowDecimalQty,
+                secondaryUnit = prod.secondaryUnitOfMeasure,
+                secondaryToBaseFactor = prod.secondaryToBaseFactor,
+            )
+        }
+        val cachedBc = if (!productVariantId.isNullOrBlank()) {
+            barcodeCacheDao.getForVariant(productVariantId).firstOrNull()
+        } else {
+            null
+        }
+        if (cachedBc != null) {
+            return@withContext EffectiveUom(
+                baseUnit = cachedBc.unitOfMeasure,
+                allowDecimalQty = cachedBc.allowDecimalQty,
+                secondaryUnit = cachedBc.secondaryUnitOfMeasure,
+                secondaryToBaseFactor = cachedBc.secondaryToBaseFactor,
+            )
+        }
+        EffectiveUom()
+    }
+
     private suspend fun resolveFromLocalCache(
         rawCode: String,
         branchId: String?,
     ): List<PosBarcodeLookupDto> {
-        val normalized = rawCode.trim().uppercase()
+        val normalized = rawCode.trim().uppercase(Locale.ROOT)
         val cachedBarcodes = barcodeCacheDao.findByNormalizedBarcode(normalized)
         if (cachedBarcodes.isEmpty()) return emptyList()
 

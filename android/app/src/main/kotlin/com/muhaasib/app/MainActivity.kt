@@ -879,8 +879,10 @@ internal fun MuhaasibRoot(
                         onMaskedPayerDetailsChanged = vm::onMaskedPayerDetailsChanged,
                         onDueDateChanged = vm::onDueDateChanged,
                         onPrintOfflineReceipt = { printable ->
-                            val printerCfg = com.muhaasib.app.core.printing.PrinterPreferences(posContext).load()
                             posScope.launch {
+                                val printerCfg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    com.muhaasib.app.core.printing.PrinterPreferences(posContext).load()
+                                }
                                 com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(
                                     posContext,
                                     printerCfg,
@@ -2482,7 +2484,9 @@ internal fun MuhaasibRoot(
                                 syncScope.launch {
                                     syncQueueVm.buildReceiptCopy(op)
                                         .onSuccess { receipt ->
-                                            val cfg = com.muhaasib.app.core.printing.PrinterPreferences(syncContext).load()
+                                            val cfg = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                com.muhaasib.app.core.printing.PrinterPreferences(syncContext).load()
+                                            }
                                             com.muhaasib.app.core.printing.OfflineReceiptPdfGenerator.printReceipt(syncContext, cfg, receipt)
                                                 .onSuccess { msg -> snackbarHostState.showSnackbar(msg) }
                                                 .onFailure { err -> snackbarHostState.showSnackbar(err.message ?: "Print failed.") }

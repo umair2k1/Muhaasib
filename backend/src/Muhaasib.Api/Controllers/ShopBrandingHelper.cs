@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.Processing;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Platform.LogoUpload;
 using Muhaasib.Domain.Tenancy;
 
 namespace Muhaasib.Api.Controllers;
@@ -62,21 +63,12 @@ public static class ShopBrandingHelper
             }
 
             Branch? branch = null;
-            if (branchId.HasValue && branchId.Value != Guid.Empty)
+            if (branchId.HasValue && branchId.Value != Guid.Empty && tenantId.HasValue && tenantId.Value != Guid.Empty)
             {
                 branch = await db.Set<Branch>()
                     .IgnoreQueryFilters()
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(b => b.Id == branchId.Value, ct);
-
-                if (branch != null && !tenantId.HasValue)
-                {
-                    tenantId = branch.TenantId;
-                    await db.ExecuteRawSqlAsync(
-                        "SELECT set_config('app.tenant_id', {0}, true)",
-                        new object[] { tenantId.Value.ToString() },
-                        ct);
-                }
+                    .FirstOrDefaultAsync(b => b.TenantId == tenantId.Value && b.Id == branchId.Value, ct);
             }
 
             string? settingValueJson = null;
@@ -226,17 +218,17 @@ public static class ShopBrandingHelper
                         }
                     }
 
-                    if (!string.IsNullOrWhiteSpace(logoKey))
+                    if (LogoKeyValidator.TryNormalizeAndValidate(tenantId.Value, logoKey, mediaBucket, out var validatedLogoKey))
                     {
                         var resolvedMediaBucket = string.IsNullOrWhiteSpace(mediaBucket)
                             ? "muhaasib-media"
                             : mediaBucket;
-                        var stored = await storage.GetAsync(resolvedMediaBucket, logoKey, ct);
+                        var stored = await storage.GetAsync(resolvedMediaBucket, validatedLogoKey!, ct);
                         if (stored is null && !string.Equals(resolvedMediaBucket, "muhaasib-media", StringComparison.OrdinalIgnoreCase))
                         {
-                            stored = await storage.GetAsync("muhaasib-media", logoKey, ct);
+                            stored = await storage.GetAsync("muhaasib-media", validatedLogoKey!, ct);
                         }
-                        stored ??= await storage.GetAsync("storeos-media", logoKey, ct);
+                        stored ??= await storage.GetAsync("storeos-media", validatedLogoKey!, ct);
                         if (stored != null && stored.Content.Length > 0)
                         {
                             using var img = Image.Load(stored.Content);

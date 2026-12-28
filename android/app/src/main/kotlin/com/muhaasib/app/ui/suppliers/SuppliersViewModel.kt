@@ -1785,7 +1785,7 @@ class SuppliersViewModel @Inject constructor(
                         hsnCode = hsn,
                         barcode = line.barcode.trim().takeIf { it.isNotEmpty() },
                         unitOfMeasure = unit,
-                        allowDecimalQty = false,
+                        allowDecimalQty = qty.stripTrailingZeros().scale() > 0,
                         isSerialized = imeis.isNotEmpty(),
                     ),
                 )

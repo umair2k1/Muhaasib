@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Tenancy;
 
@@ -12,17 +13,20 @@ public class SetOfflineQueueLimitsHandler : IRequestHandler<SetOfflineQueueLimit
     private readonly IAccessScope _scope;
     private readonly IBranchContext _branchContext;
     private readonly IClientRequestContext _clientContext;
+    private readonly IAuditWriter? _audit;
 
     public SetOfflineQueueLimitsHandler(
         IAppDbContext db,
         IAccessScope scope,
         IBranchContext branchContext,
-        IClientRequestContext clientContext)
+        IClientRequestContext clientContext,
+        IAuditWriter? audit = null)
     {
         _db = db;
         _scope = scope;
         _branchContext = branchContext;
         _clientContext = clientContext;
+        _audit = audit;
     }
 
     public async Task<OfflineQueueLimitsDto> Handle(SetOfflineQueueLimitsCommand request, CancellationToken ct)
@@ -54,6 +58,18 @@ public class SetOfflineQueueLimitsHandler : IRequestHandler<SetOfflineQueueLimit
             DO UPDATE SET value = EXCLUDED.value",
             new object[] { _scope.TenantId, OfflineQueueLimitsSupport.SettingKey, valueJson },
             ct);
+
+        if (_audit is not null)
+        {
+            await _audit.WriteAsync(
+                branchId: null,
+                action: "settings.offline_queue_limits_updated",
+                entityType: "Setting",
+                entityId: OfflineQueueLimitsSupport.SettingKey,
+                changes: new { config.Default, ScopedCount = config.Scoped.Count },
+                ct: ct);
+            await _db.SaveChangesAsync(ct);
+        }
 
         var branchId = _branchContext.CurrentBranchId;
         var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);

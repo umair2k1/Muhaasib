@@ -23,7 +23,11 @@ public record ProductBarcodeDto(
     decimal? GstRate = null,
     string? HsnCode = null,
     decimal? Mrp = null,
-    decimal? ExchangePrice = null);
+    decimal? ExchangePrice = null,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null);
 
 public record PosBarcodeLookupDto(
     Guid ProductId,
@@ -43,7 +47,11 @@ public record PosBarcodeLookupDto(
     string BarcodeType,
     string Format,
     decimal? Mrp = null,
-    decimal? ExchangePrice = null);
+    decimal? ExchangePrice = null,
+    string? UnitOfMeasure = null,
+    bool? AllowDecimalQty = null,
+    string? SecondaryUnitOfMeasure = null,
+    decimal? SecondaryToBaseFactor = null);
 
 public record BarcodeLabelPdfDto(
     string ShopName,

@@ -363,7 +363,7 @@ class CatalogueAndInventoryRepository @Inject constructor(
         unit: String? = null,
     ): AppResult<StockInResult> = withContext(ioDispatcher) {
         val purchaseDate = Instant.ofEpochMilli(clock.nowEpochMs())
-            .atZone(ZoneId.systemDefault())
+            .atZone(ZoneId.of("Asia/Kolkata"))
             .toLocalDate()
             .toString()
         val result = safeApiCall {

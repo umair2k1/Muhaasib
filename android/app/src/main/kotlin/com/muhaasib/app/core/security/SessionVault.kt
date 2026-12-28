@@ -477,7 +477,7 @@ class SessionVault @Inject constructor(
 
     private fun sessionFingerprint(rawJson: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(rawJson.toByteArray(Charsets.UTF_8))
-        return "v2:" + digest.joinToString("") { b -> "%02x".format(b) }
+        return "v2:" + digest.joinToString("") { b -> "%02x".format(Locale.ROOT, b) }
     }
 
     private fun reconcileSessionBranches(

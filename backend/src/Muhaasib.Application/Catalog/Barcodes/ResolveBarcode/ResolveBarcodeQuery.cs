@@ -42,25 +42,14 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
                 b.Barcode,
                 b.BarcodeType,
                 b.Format,
-                ProductId = p.Id,
-                ProductName = p.Name,
-                p.Category,
-                p.GstRate,
-                p.HsnCode,
-                VariantId = v.Id,
-                VariantName = v.Name,
-                v.Sku,
-                v.SellPrice,
-                v.WholesalePrice,
-                v.MinimumSellingPrice,
-                Mrp = v.Mrp ?? p.Mrp,
-                ExchangePrice = v.ExchangePrice ?? p.ExchangePrice
+                Product = p,
+                Variant = v
             }).ToListAsync(ct);
 
         if (matches.Count == 0)
             return Array.Empty<PosBarcodeLookupDto>();
 
-        var variantIds = matches.Select(m => m.VariantId).Distinct().ToList();
+        var variantIds = matches.Select(m => m.Variant.Id).Distinct().ToList();
         var currentBranchId = _branchContext.CurrentBranchId;
 
         var invQuery = _db.Set<BranchInventory>()
@@ -87,8 +76,8 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
         {
             var stockQty = 0m;
             var stockStatus = "OutOfStock";
-            var effectiveSellPrice = m.SellPrice;
-            if (invByVariant.TryGetValue(m.VariantId, out var inv))
+            var effectiveSellPrice = m.Variant.SellPrice;
+            if (invByVariant.TryGetValue(m.Variant.Id, out var inv))
             {
                 stockQty = inv.StockQty;
                 if (inv.SellPriceOverride.HasValue)
@@ -100,25 +89,30 @@ public class ResolveBarcodeHandler : IRequestHandler<ResolveBarcodeQuery, IReadO
                         : "InStock";
             }
 
+            var uom = m.Product.ResolveEffectiveUom(m.Variant);
             results.Add(new PosBarcodeLookupDto(
-                m.ProductId,
-                m.VariantId,
-                m.ProductName,
-                m.VariantName,
-                m.Sku,
-                m.Category,
+                m.Product.Id,
+                m.Variant.Id,
+                m.Product.Name,
+                m.Variant.Name,
+                m.Variant.Sku,
+                m.Product.Category,
                 effectiveSellPrice,
-                m.WholesalePrice,
-                m.MinimumSellingPrice,
-                m.GstRate,
-                m.HsnCode,
+                m.Variant.WholesalePrice,
+                m.Variant.MinimumSellingPrice,
+                m.Product.GstRate,
+                m.Product.HsnCode,
                 stockQty,
                 stockStatus,
                 m.Barcode,
                 m.BarcodeType,
                 m.Format,
-                m.Mrp,
-                m.ExchangePrice));
+                m.Variant.Mrp ?? m.Product.Mrp,
+                m.Variant.ExchangePrice ?? m.Product.ExchangePrice,
+                uom.BaseUnit,
+                uom.AllowDecimalQty,
+                uom.SecondaryUnit,
+                uom.SecondaryToBaseFactor));
         }
 
         return results;

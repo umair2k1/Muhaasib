@@ -2103,4 +2103,14 @@
     <string name="ocr_line_discount_label">Line Disc</string>
     <string name="ocr_create_new_product_name_required">Review save karne se pehle har naye product ka naam daalein.</string>
     <string name="ocr_ai_status_checking">Device RAM aur AICore check ho raha hai…</string>
+    <string name="bt_permission_denied">Bluetooth permission deny ho gayi. Android settings mein Nearby devices access allow karein.</string>
+    <string name="ocr_file_read_or_too_large">File padhi nahi ja saki ya file 10 MB limit se zyada hai.</string>
+    <string name="ocr_draft_line_count">%1$d lines</string>
+    <string name="ocr_draft_line_count_uncertain">%1$d lines • %2$d uncertain</string>
+    <string name="ocr_sha256_label">SHA-256: %1$s…</string>
+    <string name="ocr_confirm_invoice_summary">Invoice: %1$s • %2$s</string>
+    <string name="ocr_confirm_lines_summary">Lines: %1$d</string>
+    <string name="ocr_offline_preview_heading">Offline OCR Preview (abhi save nahi hua)</string>
+    <string name="ocr_offline_preview_line_meta">Qty %1$s %2$s • Rate %3$s • GST %4$s%%</string>
+    <string name="ocr_disabled_message">Settings mein Invoice OCR band hai.</string>
 </resources>

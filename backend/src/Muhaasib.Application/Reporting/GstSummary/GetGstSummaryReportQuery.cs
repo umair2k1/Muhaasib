@@ -3,6 +3,8 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Common;
+using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Suppliers;
 
@@ -97,6 +99,15 @@ public sealed class GetGstSummaryReportHandler : IRequestHandler<GetGstSummaryRe
 
     public async Task<GstSummaryReportDto> Handle(GetGstSummaryReportQuery request, CancellationToken ct)
     {
+        if (!_scope.IsAuthenticated)
+            throw new DomainException("unauthenticated", "Authentication is required.");
+
+        if (!await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+                _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct))
+        {
+            throw new DomainException("forbidden", "GST summary report requires Owner access or reports:profit:view permission.");
+        }
+
         var tz = await ReportAggregationHelpers.ResolveTenantTimeZoneAsync(_db, _scope.TenantId, ct);
         var (startUtc, endUtc) = ReportAggregationHelpers.GetUtcDateRange(request.From, request.To, tz);
 

@@ -158,16 +158,11 @@ public class GetProfitAndLossReportHandler : IRequestHandler<GetProfitAndLossRep
         if (!_scope.IsAuthenticated)
             throw new DomainException("unauthenticated", "Authentication is required.");
 
-        var isLiveOwner = await _db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
-            .Join(_db.Set<Role>().IgnoreQueryFilters().AsNoTracking(),
-                ura => ura.RoleId,
-                r => r.Id,
-                (ura, r) => new { ura.UserId, r.TenantId, r.IsOwner })
-            .AnyAsync(x => x.TenantId == _scope.TenantId && x.UserId == _scope.UserId && x.IsOwner, ct);
+        var isLiveOwner = await ReportAggregationHelpers.IsLiveOwnerAsync(_db, _scope.TenantId, _scope.UserId, ct);
 
-        var canViewProfit = isLiveOwner || await CashHelper.HasLiveOwnerOrPermissionAsync(
+        var canViewProfit = isLiveOwner || await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
             _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct);
-        var canViewExpenses = isLiveOwner || await CashHelper.HasLiveOwnerOrPermissionAsync(
+        var canViewExpenses = isLiveOwner || await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
             _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ExpensesManage, ct);
 
         if (!canViewProfit || !canViewExpenses)

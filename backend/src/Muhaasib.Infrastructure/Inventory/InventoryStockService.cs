@@ -113,7 +113,7 @@ public class InventoryStockService : IInventoryStockService
             _scope.IsAuthenticated ? _scope.UserId : null,
             deviceId: RequestAttribution.ResolveDeviceId(_scope, _clientContext),
             operationId: RequestAttribution.ResolveOperationId(_operationContext, _clientContext),
-            productVariantId: productVariantId);
+            productVariantId: effectiveVariantId);
         await _db.Set<InventoryMovement>().AddAsync(movement, ct);
         if (_operationContext is OperationContext opCtx)
         {
@@ -177,7 +177,7 @@ public class InventoryStockService : IInventoryStockService
                 _scope.IsAuthenticated ? _scope.UserId : null,
                 deviceId: RequestAttribution.ResolveDeviceId(_scope, _clientContext),
                 operationId: RequestAttribution.ResolveOperationId(_operationContext, _clientContext),
-                productVariantId: productVariantId);
+                productVariantId: effectiveVariantId);
             await _db.Set<InventoryMovement>().AddAsync(movement, ct);
             if (_operationContext is OperationContext opCtx)
             {

@@ -98,13 +98,13 @@ object ReportExportFormats {
     const val MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     const val MIME_PDF = "application/pdf"
 
-    fun mimeTypeForFormat(format: String): String = when (format.trim().lowercase()) {
+    fun mimeTypeForFormat(format: String): String = when (format.trim().lowercase(java.util.Locale.ROOT)) {
         PDF -> MIME_PDF
         XLSX, "excel" -> MIME_XLSX
         else -> MIME_CSV
     }
 
-    fun extensionForFormat(format: String): String = when (format.trim().lowercase()) {
+    fun extensionForFormat(format: String): String = when (format.trim().lowercase(java.util.Locale.ROOT)) {
         PDF -> "pdf"
         XLSX, "excel" -> "xlsx"
         else -> "csv"
@@ -333,15 +333,15 @@ object ExportFileSanitizer {
             return safeFallback
         }
         val cleaned = cleanSingleSegment(candidate) ?: return safeFallback
-        val expectedExt = safeFallback.substringAfterLast('.', "").lowercase()
-        if (expectedExt.isNotEmpty() && !cleaned.lowercase().endsWith(".$expectedExt")) {
+        val expectedExt = safeFallback.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+        if (expectedExt.isNotEmpty() && !cleaned.lowercase(java.util.Locale.ROOT).endsWith(".$expectedExt")) {
             return safeFallback
         }
         return cleaned
     }
 
     fun normalizeMimeType(rawContentType: String?, fallbackMimeType: String): String {
-        val base = rawContentType?.substringBefore(';')?.trim()?.lowercase().orEmpty()
+        val base = rawContentType?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
         return when (base) {
             ReportExportFormats.MIME_PDF,
             ReportExportFormats.MIME_CSV,
@@ -487,7 +487,7 @@ class ReportsRepository @Inject constructor(
         expectedGeneration: Long? = null,
     ): AppResult<ExportFilePayload> = withContext(ioDispatcher) {
         val branches = cleanBranchIds(branchIds)
-        val fallback = "monthly-sales-${"%04d%02d".format(year, month)}.pdf"
+        val fallback = "monthly-sales-${"%04d%02d".format(java.util.Locale.ROOT, year, month)}.pdf"
         safeExportResponseCall(fallback, ReportExportFormats.MIME_PDF) {
             reportsApi(expectedGeneration, headerBranchFor(branches), ExportFileSanitizer.MAX_EXPORT_BYTES).reportsGetMonthlySalesPdf(
                 year = year,
@@ -838,7 +838,7 @@ class ReportsRepository @Inject constructor(
         val branches = cleanBranchIds(branchIds)
         val ext = ReportExportFormats.extensionForFormat(format)
         val mime = ReportExportFormats.mimeTypeForFormat(format)
-        val fallback = "monthly-sales-${"%04d%02d".format(year, month)}.$ext"
+        val fallback = "monthly-sales-${"%04d%02d".format(java.util.Locale.ROOT, year, month)}.$ext"
         safeExportResponseCall(fallback, mime) {
             exportsApi(expectedGeneration, headerBranchFor(branches)).exportsExportMonthlySales(
                 year = year,

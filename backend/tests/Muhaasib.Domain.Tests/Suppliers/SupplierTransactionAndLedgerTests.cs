@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Muhaasib.Application.Suppliers.RecordTransaction;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Suppliers;
 
@@ -72,13 +73,39 @@ public class SupplierTransactionAndLedgerTests
     [Fact]
     public void SupplierTransaction_Create_Payment_WithInvalidMode_ShouldThrowDomainValidationException()
     {
-        var txnDate = DateOnly.FromDateTime(DateTime.UtcNow);
+        var txnDate = new DateOnly(2026, 12, 28);
         var act = () => SupplierTransaction.Create(
             _tenantId, _supplierId, _branchId, SupplierTransactionType.Payment, 10000m,
             "Bitcoin", "REF-01", txnDate, null, _userId);
 
         act.Should().Throw<DomainValidationException>()
             .Which.Code.Should().Be("invalid_payment_mode");
+    }
+
+    [Theory]
+    [InlineData("Credit")]
+    [InlineData("credit")]
+    public void SupplierTransaction_And_Validator_RejectCreditOnPayment_AllowOnBill(string creditMode)
+    {
+        var txnDate = new DateOnly(2026, 12, 28);
+        var createPayment = () => SupplierTransaction.Create(
+            _tenantId, _supplierId, _branchId, SupplierTransactionType.Payment, 1000m,
+            creditMode, "REF-CR", txnDate, null, _userId,
+            createdAt: new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero));
+        createPayment.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_payment_mode");
+
+        var validator = new RecordSupplierTransactionValidator();
+        var payResult = validator.Validate(new RecordSupplierTransactionCommand(
+            _supplierId, SupplierTransactionType.Payment, 1000m, creditMode, "REF-CR", txnDate, null));
+        payResult.IsValid.Should().BeFalse();
+        payResult.Errors.Should().Contain(e => e.ErrorCode == "invalid_payment_mode");
+
+        var billTxn = SupplierTransaction.Create(
+            _tenantId, _supplierId, _branchId, SupplierTransactionType.Bill, 1000m,
+            creditMode, "BILL-CR", txnDate, null, _userId,
+            createdAt: new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.Zero));
+        billTxn.PaymentMode.Should().Be(SupplierPaymentMode.Credit);
     }
 
     [Theory]

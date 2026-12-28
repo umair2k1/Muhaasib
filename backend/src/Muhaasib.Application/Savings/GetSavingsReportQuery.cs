@@ -46,7 +46,9 @@ public class GetSavingsReportHandler : IRequestHandler<GetSavingsReportQuery, Sa
         var ledgerQuery = _db.Set<CustomerSavingsLedgerEntry>()
             .AsNoTracking()
             .Where(e => e.TenantId == _scope.TenantId
-                && (_scope.AllBranches || (e.BranchId.HasValue && _scope.BranchIds.Contains(e.BranchId.Value))));
+                && (_scope.AllBranches
+                    || (e.BranchId.HasValue && _scope.BranchIds.Contains(e.BranchId.Value))
+                    || (!request.BranchId.HasValue && e.BranchId == null && e.EntryType == SavingsLedgerEntryType.OpeningBalance)));
 
         var giftQuery = _db.Set<CustomerSavingsGift>()
             .AsNoTracking()
@@ -90,6 +92,7 @@ public class GetSavingsReportHandler : IRequestHandler<GetSavingsReportQuery, Sa
                     && branchIds.Contains(b.Id))
                 .ToDictionaryAsync(b => b.Id, b => b.Name, ct);
 
+        decimal totalOpeningBalances = 0m;
         decimal totalDeposits = 0m, totalDepositsCash = 0m, totalDepositsNonCash = 0m;
         decimal totalRedemptions = 0m, totalRedemptionReversals = 0m;
         decimal totalWithdrawals = 0m, totalTransfers = 0m;
@@ -99,6 +102,9 @@ public class GetSavingsReportHandler : IRequestHandler<GetSavingsReportQuery, Sa
         {
             switch (e.EntryType)
             {
+                case SavingsLedgerEntryType.OpeningBalance:
+                    totalOpeningBalances += e.Credit;
+                    break;
                 case SavingsLedgerEntryType.Deposit:
                     totalDeposits += e.Credit;
                     if (e.PaymentMode == SavingsPaymentMode.Cash) totalDepositsCash += e.Credit;
@@ -154,12 +160,28 @@ public class GetSavingsReportHandler : IRequestHandler<GetSavingsReportQuery, Sa
         var isReconciled = totalLiability >= 0m;
         if (!request.FromDate.HasValue && !request.ToDate.HasValue && !request.BranchId.HasValue)
         {
-            var transfersIn = entries.Where(e => e.EntryType == SavingsLedgerEntryType.TransferIn).Sum(e => e.Credit);
-            var transfersOut = entries.Where(e => e.EntryType == SavingsLedgerEntryType.TransferOut).Sum(e => e.Debit);
-            var expectedLiability = Money.Round2(
-                totalDeposits + totalBonuses + transfersIn + totalRedemptionReversals
-                - totalRedemptions - totalWithdrawals - transfersOut - totalSettlements);
-            isReconciled = totalLiability >= 0m && transfersIn == transfersOut && expectedLiability == totalLiability;
+            if (_scope.AllBranches)
+            {
+                var transfersIn = entries.Where(e => e.EntryType == SavingsLedgerEntryType.TransferIn).Sum(e => e.Credit);
+                var transfersOut = entries.Where(e => e.EntryType == SavingsLedgerEntryType.TransferOut).Sum(e => e.Debit);
+                var expectedLiability = Money.Round2(
+                    totalOpeningBalances + totalDeposits + totalBonuses + transfersIn + totalRedemptionReversals
+                    - totalRedemptions - totalWithdrawals - transfersOut - totalSettlements);
+                isReconciled = totalLiability >= 0m && transfersIn == transfersOut && expectedLiability == totalLiability;
+            }
+            else
+            {
+                var allRows = await _db.Set<CustomerSavingsLedgerEntry>()
+                    .AsNoTracking()
+                    .Where(e => e.TenantId == _scope.TenantId)
+                    .GroupBy(e => e.EntryType)
+                    .Select(g => new { EntryType = g.Key, Credit = g.Sum(e => e.Credit), Debit = g.Sum(e => e.Debit) })
+                    .ToListAsync(ct);
+                var allBreakdown = SavingsHelper.ComputeBreakdownFromRows(allRows.Select(r => (r.EntryType, r.Debit, r.Credit)));
+                var allTransfersIn = allRows.Where(r => r.EntryType == SavingsLedgerEntryType.TransferIn).Sum(r => r.Credit);
+                var allTransfersOut = allRows.Where(r => r.EntryType == SavingsLedgerEntryType.TransferOut).Sum(r => r.Debit);
+                isReconciled = totalLiability >= 0m && allTransfersIn == allTransfersOut && allBreakdown.IsReconciled;
+            }
         }
 
         return new SavingsReportDto(
@@ -179,6 +201,7 @@ public class GetSavingsReportHandler : IRequestHandler<GetSavingsReportQuery, Sa
             gifts.Count,
             Money.Round2(gifts.Sum(g => g.EstimatedValue)),
             isReconciled,
-            byBranch);
+            byBranch,
+            Money.Round2(totalOpeningBalances));
     }
 }

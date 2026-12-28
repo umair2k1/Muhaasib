@@ -383,29 +383,32 @@ fun CashScreen(
     }
 
     state.selectedSessionDetail?.let { detail ->
-        DailyCashSessionDetailSheet(
-            detail = detail,
-            locale = activeLocale,
-            todayLabel = todayLabel,
-            yesterdayLabel = yesterdayLabel,
-            isOwner = state.isOwner,
-            isLoading = state.isLoadingSessionDetail,
-            isSubmitting = state.isSubmitting,
-            actionError = state.actionError,
-            onDismissError = onDismissActionError,
-            onDismiss = onCloseSessionDetail,
-            onSubmitClosing = { counted, reason ->
-                onSubmitClosing(
-                    detail.session!!,
-                    counted,
-                    reason,
-                    detail.liveCashCalculation?.expectedClosingCash,
-                )
-            },
-            onApprove = { notes -> onApproveClosing(detail.session!!, notes) },
-            onReject = { reason -> onRejectClosing(detail.session!!, reason) },
-            onReopen = { reason -> onReopenSession(detail.session!!, reason) },
-        )
+        val session = detail.session
+        if (session != null) {
+            DailyCashSessionDetailSheet(
+                detail = detail,
+                locale = activeLocale,
+                todayLabel = todayLabel,
+                yesterdayLabel = yesterdayLabel,
+                isOwner = state.isOwner,
+                isLoading = state.isLoadingSessionDetail,
+                isSubmitting = state.isSubmitting,
+                actionError = state.actionError,
+                onDismissError = onDismissActionError,
+                onDismiss = onCloseSessionDetail,
+                onSubmitClosing = { counted, reason ->
+                    onSubmitClosing(
+                        session,
+                        counted,
+                        reason,
+                        detail.liveCashCalculation?.expectedClosingCash,
+                    )
+                },
+                onApprove = { notes -> onApproveClosing(session, notes) },
+                onReject = { reason -> onRejectClosing(session, reason) },
+                onReopen = { reason -> onReopenSession(session, reason) },
+            )
+        }
     }
 }
 

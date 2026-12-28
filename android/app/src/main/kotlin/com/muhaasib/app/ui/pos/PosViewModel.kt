@@ -46,6 +46,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -71,6 +72,7 @@ data class PosCartLine(
     val useExchangePrice: Boolean = false,
     val discountMode: DiscountInputMode = DiscountInputMode.AMOUNT,
     val discountText: String = "",
+    val hsnCode: String? = null,
 ) {
     val lineKey: String
         get() = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
@@ -216,6 +218,7 @@ class PosViewModel @Inject constructor(
     private var pendingCheckoutOperationId: String = UUID.randomUUID().toString()
     private var pendingCheckoutFingerprint: CheckoutPayloadFingerprint? = null
     private var cartSessionEpoch: Long = 0L
+    private var lastObservedBranchId: String? = null
 
     private data class CheckoutPayloadFingerprint(
         val branchId: String,
@@ -328,6 +331,18 @@ class PosViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             branchSessionFlow.collect { branch ->
+                val nextBranchId = branch?.id
+                val prevBranchId = lastObservedBranchId
+                if (prevBranchId != null && nextBranchId != prevBranchId) {
+                    cartSessionEpoch += 1L
+                    pendingCheckoutFingerprint = null
+                    pendingCheckoutOperationId = UUID.randomUUID().toString()
+                    searchQuery.value = ""
+                    mutableState.update {
+                        MutablePosData(paymentMode = it.paymentMode)
+                    }
+                }
+                lastObservedBranchId = nextBranchId
                 if (branch != null) {
                     syncCatalogueAndCustomers(branch.id)
                 }
@@ -350,11 +365,13 @@ class PosViewModel @Inject constructor(
     }
 
     private suspend fun syncCatalogueAndCustomers(branchId: String) {
+        val syncEpoch = cartSessionEpoch
         mutableState.update { it.copy(isSyncing = true, error = null) }
         val invRes = catalogueRepository.syncBranchInventory(branchId)
         catalogueRepository.syncProducts()
         barcodeRepository.syncAllBarcodes(branchId)
         customerRepository.syncCustomers()
+        if (cartSessionEpoch != syncEpoch) return
         mutableState.update {
             it.copy(
                 isSyncing = false,
@@ -389,7 +406,12 @@ class PosViewModel @Inject constructor(
                             }
                         }
                         matches.size == 1 -> {
-                            addBarcodeMatchToCart(matches[0])
+                            val match = matches[0]
+                            val uom = match.productId?.let { pid ->
+                                barcodeRepository.resolveEffectiveUom(pid, branchId, match.productVariantId)
+                            } ?: EffectiveUom()
+                            if (cartSessionEpoch != capturedEpoch) return@launch
+                            addBarcodeMatchWithUom(match, uom)
                             onSearchQueryChanged("")
                         }
                         else -> {
@@ -405,6 +427,17 @@ class PosViewModel @Inject constructor(
 
     fun addBarcodeMatchToCart(match: PosBarcodeLookupDto) {
         val productId = match.productId ?: return
+        val branchId = uiState.value.activeBranch?.id
+        val capturedEpoch = cartSessionEpoch
+        viewModelScope.launch {
+            val uom = barcodeRepository.resolveEffectiveUom(productId, branchId, match.productVariantId)
+            if (cartSessionEpoch != capturedEpoch) return@launch
+            addBarcodeMatchWithUom(match, uom)
+        }
+    }
+
+    private fun addBarcodeMatchWithUom(match: PosBarcodeLookupDto, uom: EffectiveUom) {
+        val productId = match.productId ?: return
         addToCart(
             productId = productId,
             name = match.productName.orEmpty(),
@@ -413,8 +446,10 @@ class PosViewModel @Inject constructor(
             stockQty = match.stockQty ?: BigDecimal.ZERO,
             productVariantId = match.productVariantId,
             variantName = match.variantName,
+            uom = uom,
             mrp = match.mrp,
             exchangePrice = match.exchangePrice,
+            hsnCode = match.hsnCode,
         )
         mutableState.update { it.copy(pendingBarcodeMatches = emptyList()) }
     }
@@ -432,9 +467,12 @@ class PosViewModel @Inject constructor(
         }
         val q = searchQuery.value.trim()
         if (q.isEmpty()) return
+        val capturedEpoch = cartSessionEpoch
         viewModelScope.launch {
             mutableState.update { it.copy(isSyncing = true, error = null) }
-            when (val res = catalogueRepository.searchLivePos(q)) {
+            val res = catalogueRepository.searchLivePos(q)
+            if (cartSessionEpoch != capturedEpoch) return@launch
+            when (res) {
                 is AppResult.Success -> mutableState.update {
                     it.copy(isSyncing = false, liveSearchResults = res.value)
                 }
@@ -460,6 +498,7 @@ class PosViewModel @Inject constructor(
             ),
             mrp = item.mrp,
             exchangePrice = item.exchangePrice,
+            hsnCode = item.hsnCode,
         )
     }
 
@@ -479,6 +518,7 @@ class PosViewModel @Inject constructor(
             ),
             mrp = item.mrp,
             exchangePrice = item.exchangePrice,
+            hsnCode = item.hsnCode,
         )
     }
 
@@ -493,6 +533,7 @@ class PosViewModel @Inject constructor(
         uom: EffectiveUom = EffectiveUom(),
         mrp: BigDecimal? = null,
         exchangePrice: BigDecimal? = null,
+        hsnCode: String? = null,
     ) {
         if (mutableState.value.isSubmittingCheckout) return
         val targetKey = if (productVariantId.isNullOrBlank()) productId else "$productId:$productVariantId"
@@ -528,6 +569,7 @@ class PosViewModel @Inject constructor(
                     selectedUnit = QuantityUtils.normalizeUnit(uom.baseUnit),
                     mrp = mrp,
                     exchangePrice = exchangePrice,
+                    hsnCode = hsnCode,
                 )
             }
             current.copy(cart = nextCart, error = null)
@@ -968,6 +1010,7 @@ class PosViewModel @Inject constructor(
             }
         }
         val submittedGeneration = authRepository.sessionGeneration.value
+        val submittedEpoch = cartSessionEpoch
         mutableState.update { it.copy(isSubmittingCheckout = true, error = null, queueLimitPrompt = null) }
 
         if (!networkMonitor.isOnline.value) {
@@ -985,7 +1028,40 @@ class PosViewModel @Inject constructor(
                     priceTier = it.priceTier,
                     discountPercent = it.effectiveDiscountPercent,
                     discountAmount = it.effectiveDiscountAmount,
+                    hsnCode = it.hsnCode,
+                    gstRate = it.gstRate,
+                    lineDiscountAmount = it.lineDiscountAmount,
                 )
+            }
+            val hundred = BigDecimal(100)
+            val zero2 = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+            var cgstTotal = zero2
+            var sgstTotal = zero2
+            var remainingInvDisc = computedDiscountForEstimate.min(subtotal).setScale(2, RoundingMode.HALF_UP)
+            val lastPositiveIdx = draft.cart.indexOfLast { it.lineTotal > BigDecimal.ZERO }
+            draft.cart.forEachIndexed { idx, line ->
+                if (line.gstRate <= BigDecimal.ZERO || line.lineTotal <= BigDecimal.ZERO) return@forEachIndexed
+                val allocDisc = if (subtotal > BigDecimal.ZERO && computedDiscountForEstimate > BigDecimal.ZERO) {
+                    if (idx == lastPositiveIdx) {
+                        remainingInvDisc.max(BigDecimal.ZERO).min(line.lineTotal)
+                    } else {
+                        computedDiscountForEstimate.multiply(line.lineTotal)
+                            .divide(subtotal, 2, RoundingMode.HALF_UP)
+                            .min(remainingInvDisc)
+                            .min(line.lineTotal)
+                    }
+                } else {
+                    zero2
+                }
+                remainingInvDisc = remainingInvDisc.subtract(allocDisc).max(BigDecimal.ZERO)
+                val netLine = line.lineTotal.subtract(allocDisc).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                val divisor = BigDecimal.ONE.add(line.gstRate.divide(hundred, 10, RoundingMode.HALF_UP))
+                val taxable = netLine.divide(divisor, 2, RoundingMode.HALF_UP)
+                val gst = netLine.subtract(taxable).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                val cgst = gst.divide(BigDecimal(2), 2, RoundingMode.HALF_UP)
+                val sgst = gst.subtract(cgst).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                cgstTotal = cgstTotal.add(cgst)
+                sgstTotal = sgstTotal.add(sgst)
             }
             val paymentRef = draft.paymentReferenceText.trim().takeIf { it.isNotEmpty() }
             val maskedDetails = draft.maskedPayerDetailsText.trim().takeIf { it.isNotEmpty() }
@@ -1009,7 +1085,9 @@ class PosViewModel @Inject constructor(
                     qty = it.qty,
                     unitPrice = it.activeUnitPrice,
                     lineTotal = it.lineTotal,
+                    hsnCode = it.hsnCode,
                     unitLabel = it.uom.baseUnit,
+                    discountAmount = it.lineDiscountAmount,
                 )
             }
             val receiptPayments = offlinePayments.map {
@@ -1022,26 +1100,30 @@ class PosViewModel @Inject constructor(
             }
             val receiptDateText = java.time.Instant.ofEpochMilli(clock.nowEpochMs())
                 .atZone(java.time.ZoneId.of("Asia/Kolkata"))
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT))
             val customerLabel = draft.selectedCustomer?.name ?: walkInCustomerName ?: "Walk-in Customer"
             viewModelScope.launch {
                 activeWriteCoordinator.withLocalWrite {
-                when (
-                    val res = outboxRepository.enqueueSaleCheckout(
-                        branchId = submittedBranchId,
-                        lines = offlineLines,
-                        customerId = submittedCustomerId,
-                        walkInCustomerName = walkInCustomerName,
-                        invoiceDiscount = invoiceDiscountAmount,
-                        invoiceDiscountPercent = invoiceDiscountPercent,
-                        payments = offlinePayments,
-                        description = null,
-                        estimatedGrandTotal = netEstimate,
-                        saveWithOwnerReview = saveWithOwnerReview,
-                        dueDate = effectiveDueDate,
-                    )
-                ) {
+                val res = outboxRepository.enqueueSaleCheckout(
+                    branchId = submittedBranchId,
+                    lines = offlineLines,
+                    customerId = submittedCustomerId,
+                    walkInCustomerName = walkInCustomerName,
+                    invoiceDiscount = invoiceDiscountAmount,
+                    invoiceDiscountPercent = invoiceDiscountPercent,
+                    payments = offlinePayments,
+                    description = null,
+                    estimatedGrandTotal = netEstimate,
+                    saveWithOwnerReview = saveWithOwnerReview,
+                    dueDate = effectiveDueDate,
+                )
+                val sameContext = authRepository.sessionGeneration.value == submittedGeneration &&
+                    uiState.value.activeBranch?.id == submittedBranchId &&
+                    cartSessionEpoch == submittedEpoch
+                when (res) {
                     is OfflineEnqueueOutcome.Enqueued -> {
+                        offlineSyncScheduler.scheduleImmediateSync()
+                        if (!sameContext) return@withLocalWrite
                         val printable = PrintableReceipt(
                             shopName = branch.name,
                             branchName = branch.name,
@@ -1052,6 +1134,8 @@ class PosViewModel @Inject constructor(
                             customerName = customerLabel,
                             lines = receiptLines,
                             invoiceDiscount = computedDiscountForEstimate,
+                            cgstAmount = cgstTotal.setScale(2, RoundingMode.HALF_UP),
+                            sgstAmount = sgstTotal.setScale(2, RoundingMode.HALF_UP),
                             grandTotal = netEstimate,
                             amountPaid = paidAmount,
                             balanceDue = balance,
@@ -1060,7 +1144,6 @@ class PosViewModel @Inject constructor(
                             isProvisionalNumber = res.localReference.startsWith("PROV-"),
                         )
                         cartSessionEpoch += 1L
-                        offlineSyncScheduler.scheduleImmediateSync()
                         mutableState.update {
                             it.copy(
                                 isSubmittingCheckout = false,
@@ -1086,6 +1169,7 @@ class PosViewModel @Inject constructor(
                         }
                     }
                     is OfflineEnqueueOutcome.HardLimitBlocked -> {
+                        if (!sameContext) return@withLocalWrite
                         mutableState.update {
                             it.copy(
                                 isSubmittingCheckout = false,
@@ -1099,6 +1183,7 @@ class PosViewModel @Inject constructor(
                         }
                     }
                     is OfflineEnqueueOutcome.Error -> {
+                        if (!sameContext) return@withLocalWrite
                         mutableState.update { it.copy(isSubmittingCheckout = false, error = res.error) }
                     }
                 }
@@ -1122,32 +1207,41 @@ class PosViewModel @Inject constructor(
                 expectedGeneration = submittedGeneration,
                 dueDate = effectiveDueDate,
             )
+            val sameSession = authRepository.sessionGeneration.value == submittedGeneration
+            val sameContext = sameSession &&
+                uiState.value.activeBranch?.id == submittedBranchId &&
+                cartSessionEpoch == submittedEpoch
             when (result) {
                 is AppResult.Success -> {
-                    cartSessionEpoch += 1L
-                    pendingCheckoutFingerprint = null
-                    pendingCheckoutOperationId = UUID.randomUUID().toString()
-                    mutableState.update {
-                        it.copy(
-                            isSubmittingCheckout = false,
-                            cart = emptyList(),
-                            invoiceDiscountText = "0",
-                            invoiceDiscountMode = DiscountInputMode.AMOUNT,
-                            amountPaidText = "",
-                            paymentReferenceText = "",
-                            maskedPayerDetailsText = "",
-                            dueDateText = "",
-                            receipt = result.value,
-                            error = null,
-                        )
+                    if (sameContext) {
+                        cartSessionEpoch += 1L
+                        pendingCheckoutFingerprint = null
+                        pendingCheckoutOperationId = UUID.randomUUID().toString()
+                        mutableState.update {
+                            it.copy(
+                                isSubmittingCheckout = false,
+                                cart = emptyList(),
+                                invoiceDiscountText = "0",
+                                invoiceDiscountMode = DiscountInputMode.AMOUNT,
+                                amountPaidText = "",
+                                paymentReferenceText = "",
+                                maskedPayerDetailsText = "",
+                                dueDateText = "",
+                                receipt = result.value,
+                                error = null,
+                            )
+                        }
                     }
-                    catalogueRepository.syncBranchInventory(submittedBranchId)
-                    posAndSalesRepository.syncSalesForBranch(submittedBranchId)
-                    if (submittedCustomerId != null) {
-                        customerRepository.syncCustomers()
+                    if (sameSession) {
+                        catalogueRepository.syncBranchInventory(submittedBranchId)
+                        posAndSalesRepository.syncSalesForBranch(submittedBranchId)
+                        if (submittedCustomerId != null) {
+                            customerRepository.syncCustomers()
+                        }
                     }
                 }
                 is AppResult.Failure -> {
+                    if (!sameContext) return@withLocalWrite
                     // Keep pendingCheckoutOperationId stable so user retry is idempotent.
                     mutableState.update { it.copy(isSubmittingCheckout = false, error = result.error) }
                 }

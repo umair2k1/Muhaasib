@@ -100,6 +100,7 @@ public class PricingResolverTests : IAsyncLifetime
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = @"
             DELETE FROM inventory_imeis WHERE tenant_id = @t;
+            DELETE FROM inventory_cost_history WHERE tenant_id = @t;
             DELETE FROM branch_inventory WHERE tenant_id = @t;
             DELETE FROM products WHERE tenant_id = @t;
             DELETE FROM branches WHERE tenant_id = @t;

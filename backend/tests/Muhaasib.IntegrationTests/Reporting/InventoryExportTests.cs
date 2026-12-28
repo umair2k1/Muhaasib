@@ -151,6 +151,7 @@ public class InventoryExportTests : IAsyncLifetime
         await conn.OpenAsync();
 
         await using var cmd = new NpgsqlCommand(
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
             "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_imeis WHERE tenant_id = @tId; " +

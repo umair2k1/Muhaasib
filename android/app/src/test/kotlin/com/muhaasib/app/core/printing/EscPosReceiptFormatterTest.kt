@@ -112,4 +112,69 @@ class EscPosReceiptFormatterTest {
         assertTrue(text.contains("Abdul Rahman"))
         assertTrue(text.lines().all { it.length <= 32 })
     }
+
+    @Test
+    fun formatPlainText_printsGiftLineDiscountAndGstBreakdown() {
+        val receipt = PrintableReceipt(
+            shopName = "Muhaasib",
+            branchName = "Shop 1",
+            shopGstin = "27AABCU9603R1ZM",
+            invoiceNumber = "B01/26-27/000010",
+            dateTimeText = "2026-12-25",
+            lines = listOf(
+                PrintableReceiptLine(
+                    name = "Cooker 5L",
+                    qty = BigDecimal.ONE,
+                    unitPrice = BigDecimal("1000.00"),
+                    lineTotal = BigDecimal("900.00"),
+                    hsnCode = "7615",
+                    discountAmount = BigDecimal("100.00"),
+                ),
+                PrintableReceiptLine(
+                    name = "Spoon",
+                    qty = BigDecimal.ONE,
+                    unitPrice = BigDecimal("200.00"),
+                    lineTotal = BigDecimal("200.00"),
+                    isGift = true,
+                ),
+            ),
+            invoiceDiscount = BigDecimal("90.00"),
+            cgstAmount = BigDecimal("61.78"),
+            sgstAmount = BigDecimal("61.78"),
+            grandTotal = BigDecimal("810.00"),
+            amountPaid = BigDecimal("810.00"),
+            balanceDue = BigDecimal.ZERO,
+            payments = listOf(PrintableReceiptPayment("Cash", BigDecimal("810.00"))),
+        )
+        val text = EscPosReceiptFormatter.formatPlainText(receipt, charsPerLine = 32)
+        assertTrue(text.contains("Disc"))
+        assertTrue(text.contains("-100.00"))
+        assertTrue(text.contains("Spoon (GIFT)"))
+        assertTrue(text.contains("0.00"))
+        assertTrue(text.contains("CGST (incl.)"))
+        assertTrue(text.contains("SGST (incl.)"))
+        assertTrue(text.contains("61.78"))
+        assertTrue(text.contains("HSN:7615"))
+    }
+
+    @Test
+    fun formatPlainText_unicodeTruncationDoesNotSplitCombiningMarks() {
+        val combiningName = "किचन".repeat(12)
+        val receipt = PrintableReceipt(
+            shopName = combiningName,
+            branchName = "Main",
+            invoiceNumber = "B01/26-27/000011",
+            dateTimeText = "2026-12-25",
+            lines = listOf(PrintableReceiptLine("आइटम", BigDecimal.ONE, BigDecimal("50.00"), BigDecimal("50.00"))),
+            grandTotal = BigDecimal("50.00"),
+            amountPaid = BigDecimal("50.00"),
+            balanceDue = BigDecimal.ZERO,
+            payments = listOf(PrintableReceiptPayment("Cash", BigDecimal("50.00"))),
+        )
+        // Width 25 takes 25 full grapheme clusters (8 * "किचन" + "कि"), keeping the matra attached to क.
+        val text = EscPosReceiptFormatter.formatPlainText(receipt, charsPerLine = 25, asciiOnly = false)
+        val firstLine = text.lines().first()
+        assertEquals("किचन".repeat(8) + "कि", firstLine)
+        assertFalse(Character.isHighSurrogate(firstLine.last()))
+    }
 }

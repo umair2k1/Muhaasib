@@ -227,6 +227,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
         {
             var policy = await SavingsHelper.LoadPolicyAsync(_db, _scope.TenantId, ct);
             var hasWholesaleLine = chargeableLines.Any(l => l.PriceTier == PriceTier.Wholesale);
+            var hasExchangeLine = chargeableLines.Any(l => l.PriceTier == PriceTier.Exchange);
             var hasLineDiscount = chargeableLines.Any(l => l.DiscountAmount > 0m || l.DiscountPercent > 0m);
             var hasPriceReductionOverride = chargeableLines.Any(l =>
             {
@@ -239,7 +240,7 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
             var hasOtherDiscount = effectiveInvoiceDiscount > 0m
                 || hasLineDiscount
                 || hasPriceReductionOverride
-                || (request.ApplySavingsDiscount && (hasWholesaleLine || hasSpecialPriceLine));
+                || (request.ApplySavingsDiscount && (hasWholesaleLine || hasExchangeLine || hasSpecialPriceLine));
 
             if (hasOtherDiscount && !policy.AllowDiscountStacking)
             {
@@ -434,8 +435,8 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                         && s.CustomerId == customerId
                         && InvoiceType.CompletedSaleTypes.Contains(s.InvoiceType)
                         && s.Status != SaleStatus.Voided
-                        && s.DeviceId != null
-                        && s.DeviceId != deviceId
+                        && (s.DeviceId == null || s.DeviceId != deviceId)
+                        && (operationId == null || s.OperationId != operationId)
                         && s.SaleDate >= duplicateWindowStart
                         && i.TenantId == _scope.TenantId
                         && i.ProductId != null
@@ -446,32 +447,57 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
 
                 if (duplicate is not null)
                 {
-                    var approvals = string.IsNullOrWhiteSpace(operationId) || operationId.Length > 100
-                        ? new List<(Guid Id, string Decision)>()
+                    var approvals = string.IsNullOrWhiteSpace(operationId) || operationId.Length > RequestAttribution.MaxAttributionLength
+                        ? new List<(Guid Id, string Decision, Guid RequesterUserId, Guid? ApproverUserId)>()
                         : await _db.Set<ApprovalRequest>()
                             .IgnoreQueryFilters()
                             .AsNoTracking()
                             .Where(a => a.TenantId == _scope.TenantId
+                                && a.BranchId == branchId
                                 && a.OperationType == ApprovalOperationTypes.OfflineDuplicateSale
                                 && a.EntityId == operationId)
                             .OrderByDescending(a => a.RequestedAt)
-                            .Select(a => new ValueTuple<Guid, string>(a.Id, a.Decision))
+                            .Select(a => new ValueTuple<Guid, string, Guid, Guid?>(a.Id, a.Decision, a.RequesterUserId, a.ApproverUserId))
                             .ToListAsync(ct);
 
-                    var approved = approvals.FirstOrDefault(a => a.Item2 == ApprovalDecision.Approved);
-                    if (approved.Item1 == Guid.Empty)
+                    (Guid Id, string Decision, Guid RequesterUserId, Guid? ApproverUserId) validApproved = default;
+                    foreach (var cand in approvals.Where(a => a.Item2 == ApprovalDecision.Approved))
                     {
+                        if (!cand.Item4.HasValue || cand.Item4.Value == cand.Item3)
+                            continue;
+                        if (!await UserAccessLoader.IsLiveOwnerAsync(_db, _scope.TenantId, cand.Item4.Value, ct))
+                            continue;
+
+                        // Serialize single-use check against concurrent offline sync attempts.
+                        await _db.ExecuteRawSqlAsync(
+                            "SELECT 1 FROM public.approval_requests WHERE tenant_id = {0} AND id = {1} FOR UPDATE",
+                            new object[] { _scope.TenantId, cand.Item1 },
+                            ct);
+
+                        var alreadyConsumed = await _db.IsOfflineDuplicateApprovalConsumedAsync(_scope.TenantId, cand.Item1, ct);
+                        if (!alreadyConsumed)
+                        {
+                            validApproved = cand;
+                            break;
+                        }
+                    }
+
+                    if (validApproved.Id == Guid.Empty)
+                    {
+                        var anyConsumed = approvals.Any(a => a.Item2 == ApprovalDecision.Approved);
                         var pending = approvals.FirstOrDefault(a => a.Item2 == ApprovalDecision.Pending);
-                        var actionHint = pending.Item1 != Guid.Empty
-                            ? "Owner review request " + pending.Item1 + " is pending."
-                            : "Owner review (" + ApprovalOperationTypes.OfflineDuplicateSale + ") is required before this operation can sync.";
+                        var actionHint = anyConsumed
+                            ? "The existing owner approval for this operation has already been consumed; request a new " + ApprovalOperationTypes.OfflineDuplicateSale + " approval."
+                            : pending.Item1 != Guid.Empty
+                                ? "Owner review request " + pending.Item1 + " is pending."
+                                : "Owner review (" + ApprovalOperationTypes.OfflineDuplicateSale + ") is required before this operation can sync.";
                         throw new DomainValidationException(
                             "offline_duplicate_sale_suspected",
-                            "A similar sale for this customer and product was already recorded from device '" + duplicate.DeviceId +
+                            "A similar sale for this customer and product was already recorded from device '" + (duplicate.DeviceId ?? "unknown") +
                             "' in this shop within the last 24 hours (invoice " + duplicate.InvoiceNumber +
                             "). Nothing was auto-merged or deleted; " + actionHint);
                     }
-                    offlineDuplicateOverrideApprovalId = approved.Item1.ToString();
+                    offlineDuplicateOverrideApprovalId = validApproved.Id.ToString();
                 }
             }
         }
@@ -749,6 +775,13 @@ public class CheckoutHandler : IRequestHandler<CheckoutCommand, CheckoutResult>
                 throw new DomainValidationException(
                     "invalid_reserved_invoice_number",
                     $"Reserved invoice number '{request.ReservedInvoiceNumber}' does not match branch '{branch.Code}' Rule 46(b) format.");
+            }
+
+            if (!string.Equals(resFyLabel, fyLabel, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new DomainValidationException(
+                    "invalid_reserved_invoice_number",
+                    $"Reserved invoice number '{request.ReservedInvoiceNumber}' belongs to financial year '{resFyLabel}', which does not match business date financial year '{fyLabel}'.");
             }
 
             if (string.IsNullOrWhiteSpace(deviceId))

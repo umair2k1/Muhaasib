@@ -4,9 +4,9 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['audit_log','client_diagnostic_reports','diagnostic_log_entries','customer_ledger_entries','supplier_ledger_entries',
-      'inventory_movements','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
+      'inventory_movements','inventory_cost_history','inventory_transfer_receipts','inventory_transfer_discrepancies','customer_payments',
       'customer_account_payments','customer_payment_allocations','customer_payment_allocation_reversals','payment_reminders','liability_payments',
-      'customer_udhaari','customer_udhaari_reversals',
+      'customer_udhaari','customer_udhaari_reversals','sale_exchange_items','supplier_return_items',
       'wasooli_collections','wasooli_worker_cash_ledger_entries','employee_advance_ledger_entries',
       'customer_savings_ledger_entries','financial_account_ledger_entries','internal_transfers','daily_cash_session_events',
       'opening_balance_journal_entries','credit_notes','credit_note_items','debit_notes','debit_note_items','payment_receipts'] LOOP
@@ -47,9 +47,15 @@ CREATE OR REPLACE FUNCTION public.delete_tenant_data_for_restore(p_tenant_id uui
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 BEGIN
-    IF session_user = 'storeos_app'
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = session_user
+          AND (rolsuper OR rolbypassrls)
+    )
+       AND session_user NOT IN ('storeos', 'neondb_owner', 'postgres')
        AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
         RAISE EXCEPTION 'Tenant mismatch for delete_tenant_data_for_restore' USING ERRCODE = '42501';
     END IF;
@@ -119,6 +125,8 @@ BEGIN
     DELETE FROM public.expense_categories WHERE tenant_id = p_tenant_id;
     DELETE FROM public.branch_inventory WHERE tenant_id = p_tenant_id;
     DELETE FROM public.products WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.product_categories WHERE tenant_id = p_tenant_id;
+    DELETE FROM public.external_barcode_cache WHERE tenant_id = p_tenant_id;
     DELETE FROM public.approval_thresholds WHERE tenant_id = p_tenant_id;
     DELETE FROM public.approval_requests WHERE tenant_id = p_tenant_id;
     DELETE FROM public.tenant_encryption_keys WHERE tenant_id = p_tenant_id;
@@ -141,6 +149,7 @@ BEGIN
 END;
 $$;
 
+REVOKE ALL ON FUNCTION public.delete_tenant_data_for_restore(uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.delete_tenant_data_for_restore(uuid) TO storeos_app;
 
 DROP FUNCTION IF EXISTS public.release_branch_in_transit_stock(uuid, uuid, uuid, uuid, integer);
@@ -154,11 +163,17 @@ CREATE OR REPLACE FUNCTION public.release_branch_in_transit_stock(
 RETURNS boolean
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_affected integer;
 BEGIN
-    IF session_user = 'storeos_app'
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles
+        WHERE rolname = session_user
+          AND (rolsuper OR rolbypassrls)
+    )
+       AND session_user NOT IN ('storeos', 'neondb_owner', 'postgres')
        AND NULLIF(current_setting('app.tenant_id', true), '')::uuid IS DISTINCT FROM p_tenant_id THEN
         RAISE EXCEPTION 'Tenant mismatch for release_branch_in_transit_stock' USING ERRCODE = '42501';
     END IF;

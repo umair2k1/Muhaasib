@@ -107,6 +107,7 @@ public class ProductBarcodesIntegrationTests : IAsyncLifetime
             "DELETE FROM audit_log WHERE tenant_id = @tId; " +
             "DELETE FROM settings WHERE tenant_id = @tId; " +
             "DELETE FROM product_barcodes WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
             "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +

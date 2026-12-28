@@ -18,6 +18,8 @@ namespace Muhaasib.Application.Devices;
 /// </summary>
 internal static class DeviceEnrollmentHelper
 {
+    private static string? _dummyPasswordHash;
+
     public static string ResolveDeviceId(string? explicitDeviceId, IClientRequestContext? clientContext)
     {
         var bodyId = string.IsNullOrWhiteSpace(explicitDeviceId) ? null : Device.NormalizeDeviceId(explicitDeviceId);
@@ -47,7 +49,19 @@ internal static class DeviceEnrollmentHelper
         var user = await db.Set<User>().IgnoreQueryFilters()
             .FirstOrDefaultAsync(u => u.TenantId == tenantId && u.Email == normalizedEmail, ct);
 
-        if (user is null || !user.IsActive || !hasher.Verify(password, user.PasswordHash))
+        if (user is null || !user.IsActive)
+        {
+            var dummyHash = Volatile.Read(ref _dummyPasswordHash);
+            if (dummyHash is null)
+            {
+                dummyHash = hasher.Hash("muhaasib-timing-equalizer-placeholder-not-a-secret");
+                Volatile.Write(ref _dummyPasswordHash, dummyHash);
+            }
+            _ = hasher.Verify(password, dummyHash);
+            throw new DomainException("invalid_credentials", "Invalid email or password.");
+        }
+
+        if (!hasher.Verify(password, user.PasswordHash))
             throw new DomainException("invalid_credentials", "Invalid email or password.");
 
         var tenant = await db.Set<Tenant>().IgnoreQueryFilters()

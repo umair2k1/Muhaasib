@@ -62,7 +62,24 @@ public class ExportsController : ControllerBase
             return File(pdfBytes, "application/pdf", $"inventory-{_clock.BusinessDate:yyyyMMdd}.pdf");
         }
 
-        bool canViewCost = _scope.HasPermission(PermissionCatalog.InventoryCostView);
+        var canViewCost = false;
+        var costDb = HttpContext.RequestServices.GetService(typeof(IAppDbContext)) as IAppDbContext;
+        if (costDb != null && _scope.IsAuthenticated)
+        {
+            await using var costTx = costDb.Database.CurrentTransaction is null
+                ? await costDb.Database.BeginTransactionAsync(ct)
+                : null;
+            if (costTx is not null)
+            {
+                await costDb.ExecuteRawSqlAsync("SET LOCAL transaction_read_only = on", Array.Empty<object>(), ct);
+            }
+            canViewCost = await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+                costDb, _scope.TenantId, _scope.UserId, PermissionCatalog.InventoryCostView, ct);
+            if (costTx is not null)
+            {
+                await costTx.CommitAsync(ct);
+            }
+        }
         var csv = InventoryCsvWriter.ToCsv(result, canViewCost);
         var encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
         var preamble = encoding.GetPreamble();

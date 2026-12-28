@@ -7,4 +7,9 @@ public record ApproveDeviceCommand(
     Guid Id,
     string? FriendlyName = null,
     uint? ExpectedRowVersion = null)
-    : IRequest<DeviceDto>, IRequiresOwner, IOnlineOnlyOperation;
+    : IRequest<DeviceDto>, IRequiresOwner, IOnlineOnlyOperation, IIdempotentRequest
+{
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => $"devices.approve:{Id}";
+    public bool IdempotencyRequired => false;
+}

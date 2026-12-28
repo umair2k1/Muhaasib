@@ -222,6 +222,39 @@ class PurchaseInvoiceTests {
     }
 
     @Test
+    fun purchaseInvoiceMath_hugeQtyAndAmount_doesNotThrowArithmeticException() {
+        val huge = BigDecimal("999999999999999999999")
+        val preview = PurchaseInvoiceMath.calculate(
+            lines = listOf(
+                PurchaseInvoiceLineMathInput(qty = huge, purchaseRate = huge, gstRate = BigDecimal("18")),
+                PurchaseInvoiceLineMathInput(qty = BigDecimal("10"), purchaseRate = BigDecimal("100"), gstRate = BigDecimal("18")),
+            ),
+            freight = BigDecimal("1000.00"),
+            purchaseDiscount = BigDecimal("50.00"),
+        )
+        assertNotNull(preview)
+        assertEquals(
+            BigDecimal("1000.00"),
+            preview!!.lines.fold(BigDecimal.ZERO) { a, l -> a.add(l.allocatedFreight) },
+        )
+
+        val zeroHuge = PurchaseInvoiceMath.calculate(
+            lines = listOf(
+                PurchaseInvoiceLineMathInput(qty = huge, purchaseRate = BigDecimal.ZERO),
+                PurchaseInvoiceLineMathInput(qty = huge, purchaseRate = BigDecimal.ZERO),
+            ),
+            freight = BigDecimal("100.00"),
+        )
+        assertNotNull(zeroHuge)
+        assertEquals(
+            BigDecimal("100.00"),
+            zeroHuge!!.lines.fold(BigDecimal.ZERO) { a, l -> a.add(l.allocatedFreight) },
+        )
+
+        assertEquals(Long.MAX_VALUE, PurchaseInvoiceMath.toPaise(BigDecimal("99999999999999999999999999")))
+    }
+
+    @Test
     fun viewModel_multiLineValidation_duplicateOverride_andRetryKeyDiscipline() = runBlocking {
         db.productDao().replaceAllWithSync(
             listOf(

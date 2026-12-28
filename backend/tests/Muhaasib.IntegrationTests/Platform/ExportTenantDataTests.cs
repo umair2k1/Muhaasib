@@ -213,6 +213,7 @@ public class ExportTenantDataTests : IAsyncLifetime
             "DELETE FROM sales WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
             "DELETE FROM customers WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM settings WHERE tenant_id = @tId; " +
@@ -320,7 +321,7 @@ public class ExportTenantDataTests : IAsyncLifetime
         passwordHash!.Should().StartWith("argon2id$");
         passwordHash.Should().NotBe("SecretPassword123!");
 
-        // (d) confirm a file was uploaded to MinIO bucket and compare its content
+        // (d) confirm POST /api/tenant/export does NOT upload plaintext tenant JSON to object storage by default
         using var scope = _factory.Services.CreateScope();
         var s3Client = scope.ServiceProvider.GetRequiredService<IAmazonS3>();
 
@@ -330,20 +331,7 @@ public class ExportTenantDataTests : IAsyncLifetime
             Prefix = $"{_tenantId}/"
         });
 
-        listResponse.S3Objects.Should().NotBeEmpty();
-        var uploadedObject = listResponse.S3Objects.OrderByDescending(o => o.LastModified).First();
-
-        var getResponse = await s3Client.GetObjectAsync(new GetObjectRequest
-        {
-            BucketName = "muhaasib-backups",
-            Key = uploadedObject.Key
-        });
-
-        using var reader = new StreamReader(getResponse.ResponseStream);
-        var s3Json = await reader.ReadToEndAsync();
-        using var s3Doc = JsonDocument.Parse(s3Json);
-        s3Doc.RootElement.GetProperty("schemaVersion").GetString().Should().Be("2.0");
-        s3Doc.RootElement.GetProperty("tenantId").GetGuid().Should().Be(_tenantId);
+        listResponse.S3Objects.Should().BeEmpty();
     }
 
     [Fact]

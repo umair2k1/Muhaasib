@@ -24,3 +24,8 @@ public interface IReadCommittedWriteRequest { }
 /// Command that needs SERIALIZABLE isolation (e.g., estimate conversion, exchanges, cash close).
 /// </summary>
 public interface ISerializableRequest { }
+
+/// <summary>
+/// Request that manages its own short DB transactions (e.g., performs outbound HTTP calls without holding a DB transaction open).
+/// </summary>
+public interface INonTransactionalRequest { }

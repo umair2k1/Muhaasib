@@ -179,6 +179,12 @@ internal static class LinkedSaleRefundExecutor
         if (isWholeSaleRefund)
         {
             sale.MarkRefunded();
+
+            var reversalReason = string.IsNullOrWhiteSpace(reason)
+                ? $"Invoice {sale.InvoiceNumber} refunded"
+                : $"Invoice {sale.InvoiceNumber} refunded: {reason.Trim()}";
+            await SaleAllocationReversalHelper.ReverseActiveAllocationsForSaleAsync(
+                db, ledgerService, audit, sale, businessDate, now, refundActorId, reversalReason, ct);
         }
 
         var creditNote = await CreditNoteTaxAllocator.IssueLinkedCreditNoteAsync(

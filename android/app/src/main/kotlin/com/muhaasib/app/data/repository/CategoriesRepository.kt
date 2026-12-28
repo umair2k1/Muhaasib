@@ -38,7 +38,7 @@ fun parseAllowedAttributeValues(raw: String): List<String> {
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .forEach { value ->
-            val key = value.lowercase()
+            val key = value.lowercase(java.util.Locale.ROOT)
             if (key !in seen) {
                 seen[key] = value
             }

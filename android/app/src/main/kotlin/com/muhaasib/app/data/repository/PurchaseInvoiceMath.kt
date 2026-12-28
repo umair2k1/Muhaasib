@@ -1,6 +1,7 @@
 package com.muhaasib.app.data.repository
 
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 
 data class PurchaseInvoiceLineMathInput(
@@ -57,52 +58,75 @@ object PurchaseInvoiceMath {
     private val HUNDRED = BigDecimal(100)
     private val THOUSAND = BigDecimal(1000)
     private val ZERO_2 = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+    private val LONG_MIN_BIG = BigInteger.valueOf(Long.MIN_VALUE)
+    private val LONG_MAX_BIG = BigInteger.valueOf(Long.MAX_VALUE)
 
     fun round2(value: BigDecimal): BigDecimal = value.setScale(2, RoundingMode.HALF_UP)
 
     fun toPaise(value: BigDecimal): Long =
-        round2(value).multiply(HUNDRED).setScale(0, RoundingMode.HALF_UP).longValueExact()
+        toPaiseBigInt(value).coerceIn(LONG_MIN_BIG, LONG_MAX_BIG).toLong()
 
     fun fromPaise(paise: Long): BigDecimal =
         BigDecimal.valueOf(paise).divide(HUNDRED, 2, RoundingMode.HALF_UP)
 
-    fun allocateProportionalPaise(totalPaise: Long, weights: List<Long>): LongArray {
-        val count = weights.size
-        val result = LongArray(count)
-        if (count == 0 || totalPaise == 0L) return result
+    private fun toPaiseBigInt(value: BigDecimal): BigInteger =
+        round2(value).multiply(HUNDRED).setScale(0, RoundingMode.HALF_UP).toBigInteger()
 
-        var totalWeight = BigDecimal.ZERO
+    private fun fromPaiseBigInt(paise: BigInteger): BigDecimal =
+        BigDecimal(paise).divide(HUNDRED, 2, RoundingMode.HALF_UP)
+
+    private fun allocateProportionalPaiseBigInt(
+        totalPaise: BigInteger,
+        weights: List<BigInteger>,
+    ): List<BigInteger> {
+        val count = weights.size
+        if (count == 0 || totalPaise == BigInteger.ZERO) {
+            return List(count) { BigInteger.ZERO }
+        }
+
+        var totalWeight = BigInteger.ZERO
         var largestIndex = 0
         var largestWeight = weights[0]
         for (i in 0 until count) {
             val w = weights[i]
-            require(w >= 0L) { "Allocation weights cannot be negative." }
-            totalWeight = totalWeight.add(BigDecimal.valueOf(w))
+            require(w >= BigInteger.ZERO) { "Allocation weights cannot be negative." }
+            totalWeight = totalWeight.add(w)
             if (w > largestWeight) {
                 largestWeight = w
                 largestIndex = i
             }
         }
 
-        if (totalWeight <= BigDecimal.ZERO) {
-            result[0] = totalPaise
-            return result
+        if (totalWeight <= BigInteger.ZERO) {
+            return List(count) { if (it == 0) totalPaise else BigInteger.ZERO }
         }
 
-        val totalDec = BigDecimal.valueOf(totalPaise)
-        var allocatedSum = 0L
+        val allocated = MutableList(count) { BigInteger.ZERO }
+        var allocatedSum = BigInteger.ZERO
         for (i in 0 until count) {
-            val weightDec = BigDecimal.valueOf(weights[i])
-            val truncated = totalDec
-                .multiply(weightDec)
-                .divide(totalWeight, 0, RoundingMode.DOWN)
-                .longValueExact()
-            result[i] = truncated
-            allocatedSum += truncated
+            // BigInteger.divide truncates toward zero, matching RoundingMode.DOWN.
+            val truncated = totalPaise.multiply(weights[i]).divide(totalWeight)
+            allocated[i] = truncated
+            allocatedSum = allocatedSum.add(truncated)
         }
 
-        val remainder = totalPaise - allocatedSum
-        result[largestIndex] += remainder
+        val remainder = totalPaise.subtract(allocatedSum)
+        allocated[largestIndex] = allocated[largestIndex].add(remainder)
+        return allocated
+    }
+
+    fun allocateProportionalPaise(totalPaise: Long, weights: List<Long>): LongArray {
+        val count = weights.size
+        val result = LongArray(count)
+        if (count == 0 || totalPaise == 0L) return result
+        val bigWeights = weights.map {
+            require(it >= 0L) { "Allocation weights cannot be negative." }
+            BigInteger.valueOf(it)
+        }
+        val shares = allocateProportionalPaiseBigInt(BigInteger.valueOf(totalPaise), bigWeights)
+        for (i in 0 until count) {
+            result[i] = shares[i].coerceIn(LONG_MIN_BIG, LONG_MAX_BIG).toLong()
+        }
         return result
     }
 
@@ -160,19 +184,19 @@ object PurchaseInvoiceMath {
             BaseLine(line, gross, disc, subtotal, taxAmount, creditable, nonCreditable)
         }
 
-        val subtotalWeights = baseLines.map { toPaise(it.subtotal) }
-        val weights = if (subtotalWeights.any { it > 0L }) {
+        val subtotalWeights = baseLines.map { toPaiseBigInt(it.subtotal) }
+        val weights = if (subtotalWeights.any { it > BigInteger.ZERO }) {
             subtotalWeights
         } else {
             baseLines.map {
-                it.input.qty.multiply(THOUSAND).setScale(0, RoundingMode.HALF_UP).longValueExact()
+                it.input.qty.multiply(THOUSAND).setScale(0, RoundingMode.HALF_UP).toBigInteger()
             }
         }
 
-        val freightShares = allocateProportionalPaise(toPaise(rFreight), weights)
-        val discountShares = allocateProportionalPaise(toPaise(rDiscount), weights)
-        val headerTaxShares = allocateProportionalPaise(toPaise(rHeaderTax), weights)
-        val otherShares = allocateProportionalPaise(toPaise(rOther), weights)
+        val freightShares = allocateProportionalPaiseBigInt(toPaiseBigInt(rFreight), weights)
+        val discountShares = allocateProportionalPaiseBigInt(toPaiseBigInt(rDiscount), weights)
+        val headerTaxShares = allocateProportionalPaiseBigInt(toPaiseBigInt(rHeaderTax), weights)
+        val otherShares = allocateProportionalPaiseBigInt(toPaiseBigInt(rOther), weights)
 
         val allocated = mutableListOf<AllocatedInvoiceLinePreview>()
         var totalSubtotal = ZERO_2
@@ -184,10 +208,10 @@ object PurchaseInvoiceMath {
 
         for (i in baseLines.indices) {
             val b = baseLines[i]
-            val allocFreight = fromPaise(freightShares[i])
-            val allocDiscount = fromPaise(discountShares[i])
-            val allocHeaderTax = fromPaise(headerTaxShares[i])
-            val allocOther = fromPaise(otherShares[i])
+            val allocFreight = fromPaiseBigInt(freightShares[i])
+            val allocDiscount = fromPaiseBigInt(discountShares[i])
+            val allocHeaderTax = fromPaiseBigInt(headerTaxShares[i])
+            val allocOther = fromPaiseBigInt(otherShares[i])
             val lineTotalNonCreditable = round2(b.lineNonCreditableTax.add(allocHeaderTax))
             val lineLanded = round2(
                 b.subtotal

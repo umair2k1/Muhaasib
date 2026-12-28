@@ -45,7 +45,26 @@ public class TokenVersionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
         if (!_scope.IsAuthenticated) return await next();
 
         var cacheKey = TokenVersionCacheCoordinator.CacheKey(_scope.UserId);
-        if (!_cache.TryGetValue(cacheKey, out int? currentVersion))
+        var hasCachedVersion = _cache.TryGetValue(cacheKey, out int? currentVersion);
+        var tokenDeviceId = _scope.DeviceId;
+        var deviceCacheKey = !string.IsNullOrWhiteSpace(tokenDeviceId)
+            ? DeviceStatusCacheCoordinator.CacheKey(_scope.TenantId, tokenDeviceId)
+            : null;
+        string? currentDeviceStatus = null;
+        var hasCachedDeviceStatus = deviceCacheKey is not null && _cache.TryGetValue(deviceCacheKey, out currentDeviceStatus);
+
+        // INonTransactionalRequest skips TransactionBehavior, so open a short read-only transaction
+        // when we need to hit RLS-protected users/devices tables without an ambient transaction.
+        var needsDbRead = !hasCachedVersion || (deviceCacheKey is not null && !hasCachedDeviceStatus);
+        await using var ownTx = needsDbRead && _scope.HasTenantContext && _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (ownTx is not null)
+        {
+            await _db.ExecuteRawSqlAsync("SET LOCAL transaction_read_only = on", Array.Empty<object>(), cancellationToken);
+        }
+
+        if (!hasCachedVersion)
         {
             var expectedEpoch = _postCommit?.TokenVersionSnapshotEpoch ?? _coordinator?.GetEpoch(_scope.UserId) ?? 0L;
             currentVersion = await _db.Set<Muhaasib.Domain.Identity.User>().IgnoreQueryFilters()
@@ -67,12 +86,18 @@ public class TokenVersionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
             throw new DomainException("token_version_stale",
                 "Your session is no longer valid. Please log in again.");
 
-        await EnsureDeviceApprovedAsync(cancellationToken);
+        await EnsureDeviceApprovedAsync(hasCachedDeviceStatus, currentDeviceStatus, cancellationToken);
+
+        if (ownTx is not null)
+        {
+            await ownTx.CommitAsync(cancellationToken);
+            await ownTx.DisposeAsync();
+        }
 
         return await next();
     }
 
-    private async Task EnsureDeviceApprovedAsync(CancellationToken cancellationToken)
+    private async Task EnsureDeviceApprovedAsync(bool hasCachedStatus, string? currentStatus, CancellationToken cancellationToken)
     {
         var tokenDeviceId = _scope.DeviceId;
         if (string.IsNullOrWhiteSpace(tokenDeviceId))
@@ -89,7 +114,7 @@ public class TokenVersionBehavior<TRequest, TResponse> : IPipelineBehavior<TRequ
         }
 
         var deviceCacheKey = DeviceStatusCacheCoordinator.CacheKey(_scope.TenantId, tokenDeviceId);
-        if (!_cache.TryGetValue(deviceCacheKey, out string? currentStatus))
+        if (!hasCachedStatus)
         {
             var snapshotEpoch = _postCommit?.DeviceStatusSnapshotEpoch;
             var expectedEpoch = snapshotEpoch.HasValue

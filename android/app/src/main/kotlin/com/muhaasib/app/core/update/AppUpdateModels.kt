@@ -21,7 +21,7 @@ data class AppUpdateManifest(
         commitSha = commitSha.trim(),
         publishedAt = publishedAt.trim(),
         apkUrl = apkUrl.trim(),
-        sha256 = sha256.trim().lowercase(),
+        sha256 = sha256.trim().lowercase(java.util.Locale.ROOT),
         releaseNotes = releaseNotes.replace(CONTROL_CHARS_REGEX, " ").trim().take(MAX_RELEASE_NOTES_LENGTH),
     )
 

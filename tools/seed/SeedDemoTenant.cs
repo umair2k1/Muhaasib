@@ -364,7 +364,7 @@ public static class SeedDemoTenant
                 PaymentMode.UPI, null, "Daily Sale", ownerUserId);
 
             var item = SaleItem.Create(
-                tenantId, sale.Id, itemProduct.Id, itemProduct.Name, itemProduct.Category, 1, itemProduct.SellPrice,
+                tenantId, sale.Id, itemProduct.Id, itemProduct.Name, itemProduct.Category ?? string.Empty, 1, itemProduct.SellPrice,
                 itemProduct.PurchasePrice, itemProduct.HsnCode, false, taxable, gstHalves, totalGst - gstHalves, null);
 
             sale.AddItem(item);
@@ -379,7 +379,7 @@ public static class SeedDemoTenant
             2957.63m, 266.19m, 266.18m, 3490m, 0m, 0m,
             null, null, "Prestige Cooker Quote", ownerUserId);
         var estItem = SaleItem.Create(
-            tenantId, estimate.Id, cookers[0].Id, cookers[0].Name, cookers[0].Category, 1, 3490m,
+            tenantId, estimate.Id, cookers[0].Id, cookers[0].Name, cookers[0].Category ?? string.Empty, 1, 3490m,
             cookers[0].PurchasePrice, cookers[0].HsnCode, false, 2957.63m, 266.19m, 266.18m, null);
         estimate.AddItem(estItem);
         sales.Add(estimate);
@@ -393,7 +393,7 @@ public static class SeedDemoTenant
             7194.92m, 647.54m, 647.54m, 8490m, 0m, 2000m,
             PaymentMode.Cash, null, "Credit Sale - Partial Paid", ownerUserId);
         var creditItem = SaleItem.Create(
-            tenantId, creditSale.Id, grinders[0].Id, grinders[0].Name, grinders[0].Category, 1, 8490m,
+            tenantId, creditSale.Id, grinders[0].Id, grinders[0].Name, grinders[0].Category ?? string.Empty, 1, 8490m,
             grinders[0].PurchasePrice, grinders[0].HsnCode, false, 7194.92m, 647.54m, 647.54m, null);
         creditSale.AddItem(creditItem);
         sales.Add(creditSale);
@@ -423,7 +423,7 @@ public static class SeedDemoTenant
             974.58m, 87.71m, 87.71m, 1150m, 0m, 1150m,
             PaymentMode.Cash, null, "Voided Sale Test", ownerUserId);
         var voidItem = SaleItem.Create(
-            tenantId, voidSale.Id, cookwareAndAccessories[0].Id, cookwareAndAccessories[0].Name, cookwareAndAccessories[0].Category, 1, 1150m,
+            tenantId, voidSale.Id, cookwareAndAccessories[0].Id, cookwareAndAccessories[0].Name, cookwareAndAccessories[0].Category ?? string.Empty, 1, 1150m,
             cookwareAndAccessories[0].PurchasePrice, cookwareAndAccessories[0].HsnCode, false, 974.58m, 87.71m, 87.71m, null);
         voidSale.AddItem(voidItem);
         voidSale.MarkVoided();
@@ -437,7 +437,7 @@ public static class SeedDemoTenant
             846.61m, 76.20m, 76.19m, 999m, 0m, 999m,
             PaymentMode.Card, null, "Refunded Sale Test", ownerUserId);
         var refundItem = SaleItem.Create(
-            tenantId, refundSale.Id, cookwareAndAccessories[1].Id, cookwareAndAccessories[1].Name, cookwareAndAccessories[1].Category, 1, 999m,
+            tenantId, refundSale.Id, cookwareAndAccessories[1].Id, cookwareAndAccessories[1].Name, cookwareAndAccessories[1].Category ?? string.Empty, 1, 999m,
             cookwareAndAccessories[1].PurchasePrice, cookwareAndAccessories[1].HsnCode, false, 846.61m, 76.20m, 76.19m, null);
         refundSale.AddItem(refundItem);
         refundSale.MarkRefunded();
@@ -452,7 +452,7 @@ public static class SeedDemoTenant
             PaymentMode.Card, null,
             "Card Payment - Sujata Mixer Grinder", ownerUserId);
         var cardItem = SaleItem.Create(
-            tenantId, cardSale.Id, grinders[3].Id, grinders[3].Name, grinders[3].Category, 1, 6299m,
+            tenantId, cardSale.Id, grinders[3].Id, grinders[3].Name, grinders[3].Category ?? string.Empty, 1, 6299m,
             grinders[3].PurchasePrice, grinders[3].HsnCode, false, 5338.14m, 480.43m, 480.43m, null);
         cardSale.AddItem(cardItem);
         sales.Add(cardSale);

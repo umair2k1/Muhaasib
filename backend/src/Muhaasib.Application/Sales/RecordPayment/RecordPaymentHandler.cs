@@ -53,6 +53,13 @@ public class RecordPaymentHandler : IRequestHandler<RecordPaymentCommand, Record
             throw new DomainValidationException("sale_not_active", "Cannot record a payment against a non-active sale.");
         }
 
+        if (!InvoiceType.IsCompletedSale(sale.InvoiceType))
+        {
+            throw new DomainValidationException(
+                "invalid_invoice_type",
+                "Payments can only be recorded against completed sales (Tax Invoice, Bill of Supply, or Cash Memo).");
+        }
+
         var balance = Math.Max(0m, sale.GrandTotal - sale.AmountPaid - sale.ExchangeCreditApplied);
         if (request.Amount > balance)
         {

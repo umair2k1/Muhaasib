@@ -59,7 +59,10 @@ public class CheckoutValidator : AbstractValidator<CheckoutCommand>
         RuleForEach(x => x.Payments).ChildRules(p =>
         {
             p.RuleFor(x => x.Amount).GreaterThan(0);
-            p.RuleFor(x => x.PaymentMode).Must(m => PaymentMode.All.Contains(m));
+            p.RuleFor(x => x.PaymentMode)
+                .Must(m => !string.IsNullOrWhiteSpace(m) && PaymentMode.CheckoutTenderModes.Contains(m.Trim()))
+                .WithErrorCode("invalid_payment_mode")
+                .WithMessage("PaymentMode must be a valid tender mode (Cash, UPI, DebitCard, CreditCard, Card, or SavingsRedemption). Credit cannot be recorded as paid tender.");
         });
         RuleFor(x => x)
             .Must(x => x.CustomerId is not null || !string.IsNullOrWhiteSpace(x.WalkInCustomerName) || true)

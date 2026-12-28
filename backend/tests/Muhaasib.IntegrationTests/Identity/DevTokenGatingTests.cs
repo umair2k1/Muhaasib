@@ -27,6 +27,7 @@ public class DevTokenGatingTests
             builder.UseEnvironment(environmentName);
             builder.UseSetting("ConnectionStrings:Default", _fixture.AppConnectionString);
             builder.UseSetting("ConnectionStrings:Reporting", _fixture.AppConnectionString);
+            builder.UseSetting("Jwt:SigningKey", "integration-test-non-dev-signing-key-minimum-32-bytes!");
         });
         using var client = factory.CreateClient();
 

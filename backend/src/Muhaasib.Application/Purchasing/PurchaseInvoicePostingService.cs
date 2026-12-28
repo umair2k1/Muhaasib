@@ -141,7 +141,7 @@ internal static class PurchaseInvoicePostingService
             Guid? resolvedVariantId = line.ProductVariantId;
             QuantityConversionResult convertedQty;
             string? resolvedHsn = line.HsnCode;
-            decimal resolvedGst = line.GstRate;
+            decimal resolvedGst = line.GstRate ?? 0m;
 
             if (line.NewProduct is not null)
             {
@@ -164,7 +164,7 @@ internal static class PurchaseInvoicePostingService
                     db, scope.TenantId, np.CategoryId, np.Category, ct);
                 var effectiveCategoryName = category?.Name ?? np.Category;
                 resolvedHsn = !string.IsNullOrWhiteSpace(line.HsnCode) ? line.HsnCode : np.HsnCode;
-                resolvedGst = line.GstRate > 0m ? line.GstRate : np.GstRate;
+                resolvedGst = line.GstRate ?? np.GstRate;
 
                 var product = Product.Create(
                     tenantId: scope.TenantId,
@@ -440,6 +440,12 @@ internal static class PurchaseInvoicePostingService
             throw new DomainValidationException(
                 "supplier_payment_approval_already_used",
                 "This SupplierPaymentThreshold approval request has already been used.");
+        }
+        catch (DbUpdateException ex) when (IsBarcodeUniqueViolation(ex))
+        {
+            throw new DomainException(
+                "barcode_already_assigned",
+                "One or more barcodes on the new products are already assigned to an existing product.");
         }
         catch (DbUpdateException ex) when (IsForeignKeyViolation(ex))
         {
@@ -925,37 +931,40 @@ internal static class PurchaseInvoicePostingService
             SourceAttachmentId: invoice.SourceAttachmentId);
     }
 
-    private static bool IsImeiUniqueViolation(DbUpdateException ex)
+    private static bool IsConstraintViolation(DbUpdateException ex, string expectedSqlState, Func<string, bool> constraintMatches)
     {
         var current = ex.InnerException;
-        while (current != null)
+        while (current is not null)
         {
-            if (current is DbException dbEx && string.Equals(dbEx.SqlState, "23505", StringComparison.Ordinal))
-                return true;
-
-            if (current.Message.Contains("ux_imei_active", StringComparison.OrdinalIgnoreCase)
-                || current.Message.Contains("23505", StringComparison.OrdinalIgnoreCase))
-                return true;
+            if (current is DbException dbEx && string.Equals(dbEx.SqlState, expectedSqlState, StringComparison.Ordinal))
+            {
+                var constraintName = current.GetType().GetProperty("ConstraintName")?.GetValue(current) as string;
+                if (!string.IsNullOrEmpty(constraintName) && constraintMatches(constraintName))
+                    return true;
+            }
 
             current = current.InnerException;
         }
+
         return false;
     }
+
+    private static bool IsImeiUniqueViolation(DbUpdateException ex)
+        => IsConstraintViolation(
+            ex,
+            "23505",
+            name => string.Equals(name, "ux_imei_active", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsBarcodeUniqueViolation(DbUpdateException ex)
+        => IsConstraintViolation(
+            ex,
+            "23505",
+            name => name.Contains("product_barcodes", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsForeignKeyViolation(DbUpdateException ex)
-    {
-        var current = ex.InnerException;
-        while (current != null)
-        {
-            if (current is DbException dbEx && string.Equals(dbEx.SqlState, "23503", StringComparison.Ordinal))
-                return true;
-
-            if (current.Message.Contains("fk_purchases_supplier", StringComparison.OrdinalIgnoreCase)
-                || current.Message.Contains("23503", StringComparison.OrdinalIgnoreCase))
-                return true;
-
-            current = current.InnerException;
-        }
-        return false;
-    }
+        => IsConstraintViolation(
+            ex,
+            "23503",
+            name => string.Equals(name, "FK_purchase_invoices_suppliers_supplier_id", StringComparison.OrdinalIgnoreCase)
+                 || string.Equals(name, "fk_purchases_supplier", StringComparison.OrdinalIgnoreCase));
 }

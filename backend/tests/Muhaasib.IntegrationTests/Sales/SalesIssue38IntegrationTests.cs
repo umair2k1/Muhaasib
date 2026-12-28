@@ -104,6 +104,7 @@ public class SalesIssue38IntegrationTests : IAsyncLifetime
             DELETE FROM customer_ledger_entries WHERE tenant_id = @t;
             DELETE FROM sale_items WHERE tenant_id = @t;
             DELETE FROM sales WHERE tenant_id = @t;
+            DELETE FROM inventory_cost_history WHERE tenant_id = @t;
             DELETE FROM inventory_movements WHERE tenant_id = @t;
             DELETE FROM branch_inventory WHERE tenant_id = @t;
             DELETE FROM products WHERE tenant_id = @t;

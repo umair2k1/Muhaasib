@@ -39,6 +39,7 @@ import com.muhaasib.app.di.IoDispatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -155,7 +156,15 @@ class OfflineSyncEngine @Inject constructor(
 
                     attempted += 1
                     attemptedInThisRun += op.operationId
-                    when (dispatchOperation(op, now, capturedGen)) {
+                    val outcome = try {
+                        dispatchOperation(op, now, capturedGen)
+                    } catch (ce: CancellationException) {
+                        withContext(NonCancellable) {
+                            outboxDao.releaseClaimToPending(op.operationId, clock.nowEpochMs())
+                        }
+                        throw ce
+                    }
+                    when (outcome) {
                         DispatchOutcome.SYNCED -> {
                             synced += 1
                             passSynced += 1
@@ -286,7 +295,7 @@ class OfflineSyncEngine @Inject constructor(
             decisionName.equals("within_limit", ignoreCase = true) ||
             decisionName.equals("warning", ignoreCase = true) ||
             decisionName.equals("Allowed", ignoreCase = true) ||
-            (!decision.hardLimitBreached!! && !decisionName.equals("owner_review_required", ignoreCase = true))
+            (decision.hardLimitBreached == false && !decisionName.equals("owner_review_required", ignoreCase = true))
         if (isNonBlocking) {
             return PolicyCheckResult.PROCEED
         }
@@ -326,6 +335,7 @@ class OfflineSyncEngine @Inject constructor(
                 approvalRequestId = approvalId,
                 approvalRequestedAtEpochMs = approvalRequestedAt,
                 approvalStatus = if (!approvalId.isNullOrBlank()) "Pending (Queue Limit)" else op.approvalStatus,
+                lastAttemptAtEpochMs = now,
                 updatedAtEpochMs = now,
             ),
         )
@@ -395,6 +405,7 @@ class OfflineSyncEngine @Inject constructor(
                         serverEntityId = serverId,
                         serverReference = payload.name,
                         syncedAtEpochMs = now,
+                        lastAttemptAtEpochMs = now,
                         updatedAtEpochMs = now,
                         lastErrorCode = null,
                         lastErrorMessage = null,
@@ -479,6 +490,7 @@ class OfflineSyncEngine @Inject constructor(
                         serverEntityId = serverSaleId,
                         serverReference = invoiceNumber,
                         syncedAtEpochMs = now,
+                        lastAttemptAtEpochMs = now,
                         updatedAtEpochMs = now,
                         lastErrorCode = null,
                         lastErrorMessage = null,
@@ -492,6 +504,9 @@ class OfflineSyncEngine @Inject constructor(
                 val primaryMode = existingLocal?.paymentMode
                     ?: payload.payments.firstOrNull { it.amount > BigDecimal.ZERO }?.paymentMode
                     ?: "Credit"
+                if (payload.localSaleId != serverSaleId) {
+                    saleDao.deleteById(payload.localSaleId)
+                }
                 saleDao.upsert(
                     SaleCacheEntity(
                         id = serverSaleId,
@@ -542,6 +557,7 @@ class OfflineSyncEngine @Inject constructor(
                         status = OutboxStatuses.SYNCED,
                         serverEntityId = serverPaymentId,
                         syncedAtEpochMs = now,
+                        lastAttemptAtEpochMs = now,
                         updatedAtEpochMs = now,
                         lastErrorCode = null,
                         lastErrorMessage = null,
@@ -843,6 +859,7 @@ class OfflineSyncEngine @Inject constructor(
                 serverEntityId = serverEntityId,
                 serverReference = serverReference,
                 syncedAtEpochMs = now,
+                lastAttemptAtEpochMs = now,
                 updatedAtEpochMs = now,
                 lastErrorCode = null,
                 lastErrorMessage = null,
@@ -952,6 +969,7 @@ class OfflineSyncEngine @Inject constructor(
                 nextAttemptAtEpochMs = now + delayMs,
                 lastErrorCode = code,
                 lastErrorMessage = message,
+                lastAttemptAtEpochMs = now,
                 updatedAtEpochMs = now,
             ),
         )
@@ -976,6 +994,7 @@ class OfflineSyncEngine @Inject constructor(
                 lastErrorCode = error.code,
                 lastErrorMessage = error.message,
                 needsOwnerReview = needsOwnerReview || op.needsOwnerReview,
+                lastAttemptAtEpochMs = now,
                 updatedAtEpochMs = now,
             ),
         )
@@ -994,6 +1013,7 @@ class OfflineSyncEngine @Inject constructor(
                     status = OutboxStatuses.FAILED,
                     lastErrorCode = code,
                     lastErrorMessage = message,
+                    lastAttemptAtEpochMs = now,
                     updatedAtEpochMs = now,
                 ),
             )

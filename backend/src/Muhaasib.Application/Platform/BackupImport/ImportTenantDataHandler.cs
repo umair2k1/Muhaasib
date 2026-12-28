@@ -324,9 +324,54 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
         var userBranchDtos = DeserializeTable<BackupUserBranchDto>(request.Backup.UserBranches);
         var userRoleDtos = DeserializeTable<BackupUserRoleAssignmentDto>(request.Backup.UserRoleAssignments);
         var productDtos = DeserializeTable<BackupProductDto>(request.Backup.Products);
+        if (!TryDeserializeTable<BackupProductCategoryDto>(
+                request.Backup.ProductCategories,
+                out var productCategoryDtos,
+                out var productCategoryParseError,
+                errorCode: "invalid_backup_data",
+                tableLabel: "Product category rows"))
+        {
+            return new ImportResultDto(false, new(), productCategoryParseError);
+        }
+        if (!TryDeserializeTable<BackupCategoryAttributeDto>(
+                request.Backup.CategoryAttributes,
+                out var categoryAttributeDtos,
+                out var categoryAttributeParseError,
+                errorCode: "invalid_backup_data",
+                tableLabel: "Category attribute rows"))
+        {
+            return new ImportResultDto(false, new(), categoryAttributeParseError);
+        }
         if (!TryDeserializeTable<BackupProductVariantDto>(request.Backup.ProductVariants, out var productVariantDtos, out var productVariantParseError))
         {
             return new ImportResultDto(false, new(), $"invalid_backup_data: {productVariantParseError}");
+        }
+        if (!TryDeserializeTable<BackupProductBarcodeDto>(
+                request.Backup.ProductBarcodes,
+                out var productBarcodeDtos,
+                out var productBarcodeParseError,
+                errorCode: "invalid_backup_data",
+                tableLabel: "Product barcode rows"))
+        {
+            return new ImportResultDto(false, new(), productBarcodeParseError);
+        }
+        if (!TryDeserializeTable<BackupSaleExchangeDto>(
+                request.Backup.SaleExchanges,
+                out var saleExchangeDtos,
+                out var saleExchangeParseError,
+                errorCode: "invalid_backup_data",
+                tableLabel: "Sale exchange rows"))
+        {
+            return new ImportResultDto(false, new(), saleExchangeParseError);
+        }
+        if (!TryDeserializeTable<BackupSaleExchangeItemDto>(
+                request.Backup.SaleExchangeItems,
+                out var saleExchangeItemDtos,
+                out var saleExchangeItemParseError,
+                errorCode: "invalid_backup_data",
+                tableLabel: "Sale exchange item rows"))
+        {
+            return new ImportResultDto(false, new(), saleExchangeItemParseError);
         }
         var branchInvDtos = DeserializeTable<BackupBranchInventoryDto>(request.Backup.BranchInventories);
         var supplierDtos = DeserializeTable<BackupSupplierDto>(request.Backup.Suppliers);
@@ -657,7 +702,12 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             || HasForeignTenant(roleDtos, x => x.TenantId)
             || HasForeignTenant(userDtos, x => x.TenantId)
             || HasForeignTenant(productDtos, x => x.TenantId)
+            || HasForeignTenant(productCategoryDtos, x => x.TenantId)
+            || HasForeignTenant(categoryAttributeDtos, x => x.TenantId)
             || HasForeignTenant(productVariantDtos, x => x.TenantId)
+            || HasForeignTenant(productBarcodeDtos, x => x.TenantId)
+            || HasForeignTenant(saleExchangeDtos, x => x.TenantId)
+            || HasForeignTenant(saleExchangeItemDtos, x => x.TenantId)
             || HasForeignTenant(branchInvDtos, x => x.TenantId)
             || HasForeignTenant(supplierDtos, x => x.TenantId)
             || HasForeignTenant(importBatchDtos, x => x.TenantId)
@@ -2929,6 +2979,26 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             counts["approval_thresholds"] = approvalThresholdEntities.Count;
         }
 
+        // ProductCategories & CategoryAttributes (must precede Products for CategoryId FK)
+        if (productCategoryDtos.Count > 0)
+        {
+            var categoryEntities = productCategoryDtos.Select(c => ProductCategory.Rehydrate(
+                c.Id, c.TenantId, c.Name, c.Description, c.IsActive, c.CreatedAt
+            )).ToList();
+            await _db.Set<ProductCategory>().AddRangeAsync(categoryEntities, ct);
+            counts["product_categories"] = categoryEntities.Count;
+        }
+
+        if (categoryAttributeDtos.Count > 0)
+        {
+            var attributeEntities = categoryAttributeDtos.Select(a => CategoryAttribute.Rehydrate(
+                a.Id, a.TenantId, a.CategoryId, a.Key, a.Name, a.DataType, a.IsRequired,
+                a.Unit, a.AllowedValues, a.SortOrder, a.CreatedAt
+            )).ToList();
+            await _db.Set<CategoryAttribute>().AddRangeAsync(attributeEntities, ct);
+            counts["category_attributes"] = attributeEntities.Count;
+        }
+
         // Products
         if (productDtos.Count > 0)
         {
@@ -2942,13 +3012,14 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 secondaryUnitOfMeasure: p.SecondaryUnitOfMeasure,
                 secondaryToBaseFactor: p.SecondaryToBaseFactor,
                 mrp: p.Mrp,
-                exchangePrice: p.ExchangePrice
+                exchangePrice: p.ExchangePrice,
+                categoryId: p.CategoryId
             )).ToList();
             await _db.Set<Product>().AddRangeAsync(productEntities, ct);
             counts["products"] = productEntities.Count;
         }
 
-        // ProductVariants (must precede BranchInventory, StockCountLines, and PendingStockDiscrepancies)
+        // ProductVariants (must precede BranchInventory, StockCountLines, ProductBarcodes, and PendingStockDiscrepancies)
         if (productVariantDtos.Count > 0)
         {
             var variantEntities = productVariantDtos.Select(v => ProductVariant.Rehydrate(
@@ -2958,10 +3029,24 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
                 unitOfMeasure: v.UnitOfMeasure,
                 allowDecimalQty: v.AllowDecimalQty,
                 secondaryUnitOfMeasure: v.SecondaryUnitOfMeasure,
-                secondaryToBaseFactor: v.SecondaryToBaseFactor
+                secondaryToBaseFactor: v.SecondaryToBaseFactor,
+                mrp: v.Mrp,
+                exchangePrice: v.ExchangePrice
             )).ToList();
             await _db.Set<ProductVariant>().AddRangeAsync(variantEntities, ct);
             counts["product_variants"] = variantEntities.Count;
+        }
+
+        // ProductBarcodes
+        if (productBarcodeDtos.Count > 0)
+        {
+            var barcodeEntities = productBarcodeDtos.Select(b => ProductBarcode.Rehydrate(
+                b.Id, b.TenantId, b.ProductId, b.ProductVariantId, b.Barcode,
+                b.BarcodeType, b.Format, b.IsPrimary, b.CreatedByUserId, b.CreatedAt,
+                b.NormalizedBarcode
+            )).ToList();
+            await _db.Set<ProductBarcode>().AddRangeAsync(barcodeEntities, ct);
+            counts["product_barcodes"] = barcodeEntities.Count;
         }
 
         // BranchInventory (reconstruct in-transit stock for legacy backups that predate InTransitQty)
@@ -3312,6 +3397,29 @@ public class ImportTenantDataHandler : IRequestHandler<ImportTenantDataCommand, 
             )).ToList();
             await _db.Set<SaleItem>().AddRangeAsync(saleItemEntities, ct);
             counts["sale_items"] = saleItemEntities.Count;
+        }
+
+        // SaleExchanges & SaleExchangeItems
+        if (saleExchangeDtos.Count > 0)
+        {
+            var saleExchangeEntities = saleExchangeDtos.Select(ex => SaleExchange.Rehydrate(
+                ex.Id, ex.TenantId, ex.BranchId, ex.OriginalSaleId, ex.ReplacementSaleId, ex.ReturnBranchId,
+                ex.ReturnAmount, ex.ReplacementAmount, ex.NetDifference, ex.Direction,
+                ex.SettlementAmount, ex.SettlementPaymentMode, ex.Reason, ex.CreatedBy, ex.CreatedAt,
+                ex.DeviceId, ex.OperationId
+            )).ToList();
+            await _db.Set<SaleExchange>().AddRangeAsync(saleExchangeEntities, ct);
+            counts["sale_exchanges"] = saleExchangeEntities.Count;
+        }
+
+        if (saleExchangeItemDtos.Count > 0)
+        {
+            var saleExchangeItemEntities = saleExchangeItemDtos.Select(i => SaleExchangeItem.Rehydrate(
+                i.Id, i.TenantId, i.SaleExchangeId, i.OriginalSaleItemId, i.ProductId,
+                i.Qty, i.ReturnAmount, i.IsDamaged
+            )).ToList();
+            await _db.Set<SaleExchangeItem>().AddRangeAsync(saleExchangeItemEntities, ct);
+            counts["sale_exchange_items"] = saleExchangeItemEntities.Count;
         }
 
         // WarrantyRegistrations

@@ -62,6 +62,8 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         // Requests without any tenant context never touch RLS-protected tables (e.g. tenant lookup by host).
         if (!_scope.HasTenantContext) return await next();
 
+        if (request is INonTransactionalRequest) return await next();
+
         var isReporting = request is IReportingRequest;
         DbContext db = isReporting
             ? _services.GetRequiredService<ReportingDbContext>()
@@ -98,10 +100,11 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         };
 
         await using var tx = await db.Database.BeginTransactionAsync(isolation, ct); // interceptor sets app.* here
+        MuhaasibDbContext? writeDb = null;
         Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? writeTx = null;
         if (isReporting)
         {
-            var writeDb = _services.GetService<MuhaasibDbContext>();
+            writeDb = _services.GetService<MuhaasibDbContext>();
             if (writeDb != null && writeDb.Database.CurrentTransaction is null)
             {
                 writeTx = await writeDb.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -113,15 +116,26 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
         {
             if (readOnly) await db.Database.ExecuteSqlRawAsync("SET LOCAL transaction_read_only = on", ct);
             var response = await next();
-            if (writeTx != null) await writeTx.CommitAsync(ct);
             commitAttempted = true;
             await tx.CommitAsync(ct);
-            _postCommit?.FlushAfterCommit();
+            if (writeTx != null) await writeTx.CommitAsync(ct);
+            try
+            {
+                _postCommit?.FlushAfterCommit();
+            }
+            catch (Exception postCommitEx)
+            {
+                _logger.LogWarning(postCommitEx, "Post-commit cache invalidation callback failed after transaction commit.");
+            }
             FlushQueuedRealtimeRefreshes();
             return response;
         }
-        catch
+        catch (Exception ex)
         {
+            if (commitAttempted)
+            {
+                _logger.LogError(ex, "Transaction commit threw ambiguously; post-commit callbacks cleared without guaranteed rollback.");
+            }
             if (!isReporting)
             {
                 (_operationContext as OperationContext)?.RecordedMovements.Clear();
@@ -129,7 +143,10 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
             if (writeTx != null)
             {
                 try { await writeTx.RollbackAsync(CancellationToken.None); }
-                catch { }
+                catch (Exception rollbackEx)
+                {
+                    _logger.LogDebug(rollbackEx, "Write transaction rollback after failure was not possible.");
+                }
             }
             var rollbackConfirmed = false;
             if (!commitAttempted)
@@ -153,6 +170,7 @@ public sealed class TransactionBehavior<TRequest, TResponse> : IPipelineBehavior
                 _postCommit?.Clear();
             }
             db.ChangeTracker.Clear(); // a retry (P-511) must never see entities from the failed attempt
+            writeDb?.ChangeTracker.Clear();
             throw;
         }
         finally

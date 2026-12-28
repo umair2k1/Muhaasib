@@ -123,6 +123,7 @@ public class ReconciliationCorrelationTests : IAsyncLifetime
 
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM audit_log WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM user_role_assignments WHERE user_id = @uId OR user_id = @unprivUId; " +

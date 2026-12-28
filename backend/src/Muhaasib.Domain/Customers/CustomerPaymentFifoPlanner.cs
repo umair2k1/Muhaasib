@@ -45,24 +45,46 @@ public static class CustomerPaymentFifoPlanner
 {
     public static IReadOnlyList<PlannedPaymentAllocation> PlanSinglePayment(
         OpenPaymentForAllocation payment,
-        IEnumerable<OpenInvoiceForAllocation> candidateInvoices)
+        IEnumerable<OpenInvoiceForAllocation> candidateInvoices,
+        TimeZoneInfo? timeZone = null)
     {
-        return PlanMultiplePayments(new[] { payment }, candidateInvoices);
+        return PlanMultiplePayments(new[] { payment }, candidateInvoices, timeZone);
     }
 
     public static IReadOnlyList<PlannedPaymentAllocation> PlanMultiplePayments(
         IEnumerable<OpenPaymentForAllocation> candidatePayments,
-        IEnumerable<OpenInvoiceForAllocation> candidateInvoices)
+        IEnumerable<OpenInvoiceForAllocation> candidateInvoices,
+        TimeZoneInfo? timeZone = null)
     {
+        var effectiveTimeZone = timeZone ?? ResolveDefaultTimeZone();
         var targets = candidateInvoices.Select(i => new OpenReceivableForAllocation(
             TargetId: i.SaleId,
             IsUdhaari: false,
             BranchId: i.BranchId,
-            TargetDate: DateOnly.FromDateTime(i.SaleDate.UtcDateTime),
+            TargetDate: DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(i.SaleDate, effectiveTimeZone).DateTime),
             CreatedAt: i.CreatedAt,
             RemainingBalance: i.RemainingBalance,
             OrderingInstant: i.SaleDate));
         return PlanMultiplePaymentsForReceivables(candidatePayments, targets);
+    }
+
+    private static TimeZoneInfo ResolveDefaultTimeZone()
+    {
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            try
+            {
+                return TimeZoneInfo.FindSystemTimeZoneById("India Standard Time");
+            }
+            catch (TimeZoneNotFoundException)
+            {
+                return TimeZoneInfo.Utc;
+            }
+        }
     }
 
     public static IReadOnlyList<PlannedPaymentAllocation> PlanSinglePaymentForReceivables(

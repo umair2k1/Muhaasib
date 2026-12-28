@@ -159,7 +159,7 @@ object ExpenseAttachmentValidator {
                 message = "Attachment exceeds maximum allowed size of 10 MB.",
             )
         }
-        val canonicalType = declaredContentType?.trim()?.lowercase().orEmpty()
+        val canonicalType = declaredContentType?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
         if (canonicalType !in allowedMimeTypes) {
             return ApiError(
                 code = "attachment_invalid_type",
@@ -188,7 +188,7 @@ object ExpenseAttachmentValidator {
         return if (baseOnly.length <= 120) baseOnly else baseOnly.take(120 - ext.length).trimEnd('.', ' ') + ext
     }
 
-    fun extensionForContentType(contentType: String): String = when (contentType.trim().lowercase()) {
+    fun extensionForContentType(contentType: String): String = when (contentType.trim().lowercase(java.util.Locale.ROOT)) {
         "image/jpeg" -> ".jpg"
         "image/png" -> ".png"
         "image/webp" -> ".webp"
@@ -197,7 +197,7 @@ object ExpenseAttachmentValidator {
     }
 
     fun inferContentTypeFromName(fileName: String?): String? {
-        val lower = fileName?.trim()?.lowercase().orEmpty()
+        val lower = fileName?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
         return when {
             lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
             lower.endsWith(".png") -> "image/png"
@@ -349,7 +349,7 @@ class ExpensesRepository @Inject constructor(
         idempotencyKey: String = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<DocumentAttachmentDto> = withContext(ioDispatcher) {
-        val canonicalType = contentType.trim().lowercase()
+        val canonicalType = contentType.trim().lowercase(java.util.Locale.ROOT)
         val validationError = ExpenseAttachmentValidator.validate(bytes, canonicalType)
         if (validationError != null) {
             return@withContext AppResult.Failure(validationError)

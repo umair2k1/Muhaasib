@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Tenancy;
@@ -11,11 +12,13 @@ public class AssignRoleHandler : IRequestHandler<AssignRoleCommand>
 {
     private readonly IAppDbContext _db;
     private readonly IAccessScope _scope;
+    private readonly IAuditWriter? _audit;
 
-    public AssignRoleHandler(IAppDbContext db, IAccessScope scope)
+    public AssignRoleHandler(IAppDbContext db, IAccessScope scope, IAuditWriter? audit = null)
     {
         _db = db;
         _scope = scope;
+        _audit = audit;
     }
 
     public async Task Handle(AssignRoleCommand request, CancellationToken ct)
@@ -48,6 +51,16 @@ public class AssignRoleHandler : IRequestHandler<AssignRoleCommand>
             {
                 var assignment = UserRoleAssignment.Create(request.UserId, request.RoleId, request.BranchId.Value);
                 await _db.Set<UserRoleAssignment>().AddAsync(assignment, ct);
+                if (_audit is not null)
+                {
+                    await _audit.WriteAsync(
+                        branchId: request.BranchId.Value,
+                        action: "user.role_assigned",
+                        entityType: "User",
+                        entityId: request.UserId.ToString(),
+                        changes: new { request.RoleId, RoleName = role.Name, request.BranchId },
+                        ct: ct);
+                }
                 await _db.SaveChangesAsync(ct);
             }
         }
@@ -66,6 +79,17 @@ public class AssignRoleHandler : IRequestHandler<AssignRoleCommand>
                 await _db.ExecuteRawSqlAsync(
                     "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
                     new object[] { request.UserId, request.RoleId }, ct);
+                if (_audit is not null)
+                {
+                    await _audit.WriteAsync(
+                        branchId: null,
+                        action: "user.role_assigned",
+                        entityType: "User",
+                        entityId: request.UserId.ToString(),
+                        changes: new { request.RoleId, RoleName = role.Name, BranchId = (Guid?)null },
+                        ct: ct);
+                    await _db.SaveChangesAsync(ct);
+                }
             }
         }
     }

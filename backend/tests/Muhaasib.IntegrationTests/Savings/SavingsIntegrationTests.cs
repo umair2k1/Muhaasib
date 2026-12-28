@@ -592,11 +592,34 @@ public class SavingsIntegrationTests : IAsyncLifetime
         var stackApproval = await stackApprovalReq.Content.ReadFromJsonAsync<ApprovalRequestDto>(JsonOpts);
         (await owner.PostAsJsonAsync($"/api/approvals/{stackApproval!.Id}/approve", new { comment = "One-time OK" })).StatusCode.Should().Be(HttpStatusCode.OK);
 
+        // Stacking special price (already below MSP=920) with 5% benefit lowers the unit price to 807.50,
+        // so stacking approval alone still requires an explicit below-MSP override approval.
+        var spStackNeedsMsp = await worker.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
+            new[] { new CheckoutCartLine(_mspProductId, 1, null, false, null) },
+            _customerAId, null, 0m, InvoiceType.TaxInvoice,
+            new[] { new CheckoutPayment(PaymentMode.Cash, 807.50m) },
+            "Stack approved without MSP approval", ApplySavingsDiscount: true, SavingsStackOverrideApprovalRequestId: stackApproval.Id), "sp-stack-needs-msp"));
+        spStackNeedsMsp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await spStackNeedsMsp.Content.ReadAsStringAsync()).Should().Contain("below_msp_approval_required");
+
+        var mspApprovalReq = await worker.PostAsJsonAsync("/api/approvals", new
+        {
+            operationType = ApprovalOperationTypes.BelowMspSale,
+            entityType = "Product",
+            entityId = _mspProductId.ToString(),
+            requestedValue = 807.50m,
+            baselineValue = 920m,
+            requestReason = "Stacking special price with 5% savings benefit"
+        });
+        mspApprovalReq.StatusCode.Should().Be(HttpStatusCode.Created, await mspApprovalReq.Content.ReadAsStringAsync());
+        var mspApproval = await mspApprovalReq.Content.ReadFromJsonAsync<ApprovalRequestDto>(JsonOpts);
+        (await owner.PostAsJsonAsync($"/api/approvals/{mspApproval!.Id}/approve", new { comment = "Below MSP OK" })).StatusCode.Should().Be(HttpStatusCode.OK);
+
         var spStackOk = await worker.SendAsync(PostWithKey("/api/pos/checkout", new CheckoutCommand(
             new[] { new CheckoutCartLine(_mspProductId, 1, null, false, null) },
             _customerAId, null, 0m, InvoiceType.TaxInvoice,
             new[] { new CheckoutPayment(PaymentMode.Cash, 807.50m) },
-            "Stack approved", ApplySavingsDiscount: true, SavingsStackOverrideApprovalRequestId: stackApproval.Id), "sp-stack-ok-1"));
+            "Stack approved", ApplySavingsDiscount: true, BelowMspApprovalRequestId: mspApproval.Id, SavingsStackOverrideApprovalRequestId: stackApproval.Id), "sp-stack-ok-1"));
         spStackOk.StatusCode.Should().Be(HttpStatusCode.Created, await spStackOk.Content.ReadAsStringAsync());
         var spStackCheckout = await spStackOk.Content.ReadFromJsonAsync<CheckoutResult>(JsonOpts);
         spStackCheckout!.GrandTotal.Should().Be(807.50m);
@@ -607,7 +630,7 @@ public class SavingsIntegrationTests : IAsyncLifetime
             new[] { new CheckoutCartLine(_mspProductId, 1, null, false, null) },
             _customerAId, null, 0m, InvoiceType.TaxInvoice,
             new[] { new CheckoutPayment(PaymentMode.Cash, 807.50m) },
-            "Stack reuse", ApplySavingsDiscount: true, SavingsStackOverrideApprovalRequestId: stackApproval.Id), "sp-stack-reuse"));
+            "Stack reuse", ApplySavingsDiscount: true, BelowMspApprovalRequestId: mspApproval.Id, SavingsStackOverrideApprovalRequestId: stackApproval.Id), "sp-stack-reuse"));
         spStackReuse.StatusCode.Should().Be(HttpStatusCode.Conflict);
     }
 

@@ -16,6 +16,7 @@ import javax.inject.Singleton
 interface AppUpdateInstaller {
     fun canRequestPackageInstalls(): Boolean
     fun verifyPackageIdentity(apkFile: File, expectedPackageName: String): Boolean
+    fun verifyPackageVersionGreaterThan(apkFile: File, currentVersionCode: Long): Boolean = true
     fun openUnknownSourcesSettings(): Boolean
     fun launchPackageInstaller(apkFile: File): Boolean
 }
@@ -41,6 +42,28 @@ class AndroidAppUpdateInstaller @Inject constructor(
                 context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
             }
             archiveInfo?.packageName == expectedPackageName
+        }.getOrDefault(false)
+    }
+
+    override fun verifyPackageVersionGreaterThan(apkFile: File, currentVersionCode: Long): Boolean {
+        if (!apkFile.isFile) return false
+        return runCatching {
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageArchiveInfo(apkFile.absolutePath, 0)
+            } ?: return@runCatching false
+            val archiveVersionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                archiveInfo.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                archiveInfo.versionCode.toLong()
+            }
+            archiveVersionCode > currentVersionCode
         }.getOrDefault(false)
     }
 

@@ -6,6 +6,7 @@ using Muhaasib.Application.Inventory;
 using Muhaasib.Application.Platform;
 using Muhaasib.Application.Sales.Checkout;
 using Muhaasib.Application.Tenancy.LocationTypes;
+using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.Inventory;
@@ -68,6 +69,8 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
             throw new DomainValidationException("not_an_estimate", "Sale is not an estimate or quotation.");
         if (estimate.LinkedTaxInvoiceId is not null)
             throw new DomainValidationException("estimate_already_converted", "This estimate has already been converted.");
+        if (estimate.Status != SaleStatus.Active)
+            throw new DomainValidationException("sale_not_active", "Cannot convert a non-active estimate or quotation.");
         if (estimate.BranchId != branchId)
             throw new DomainValidationException("branch_mismatch", "Estimate belongs to a different branch.");
 
@@ -97,19 +100,37 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
         // Step 5: reserve new tax invoice number
         var now = _clock.UtcNow;
         var businessDate = _clock.BusinessDate;
+        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
+        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
+        var isOfflineSync = _clientContext?.IsOfflineSync == true;
+
         await Muhaasib.Application.Cash.DailyCashCloseGuard.EnsureDayOpenAsync(_db, _scope.TenantId, branchId, businessDate, ct);
+        var validatedPaymentMeta = new List<(string? Reference, string? MaskedDetails)>(request.Payments.Count);
         foreach (var requestedPayment in request.Payments)
         {
-            await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
-                _db, _scope.TenantId, requestedPayment.PaymentAccountId, requestedPayment.PaymentMode, branchId, ct);
+            validatedPaymentMeta.Add((
+                PaymentVerification.ValidateAndNormalizeReference(requestedPayment.PaymentReference),
+                PaymentVerification.ValidateAndNormalizeMaskedDetails(requestedPayment.MaskedPayerDetails)));
+
+            if (!(isOfflineSync && PaymentVerification.IsElectronicPaymentMode(requestedPayment.PaymentMode)))
+            {
+                await Muhaasib.Application.Cash.CashHelper.ValidateOptionalPaymentAccountAsync(
+                    _db, _scope.TenantId, requestedPayment.PaymentAccountId, requestedPayment.PaymentMode, branchId, ct);
+            }
         }
+
+        Guid? offlineClearingAccountId = null;
+        if (isOfflineSync && request.Payments.Any(p => p.Amount > 0m && PaymentVerification.IsElectronicPaymentMode(p.PaymentMode)))
+        {
+            var clearing = await Muhaasib.Application.Cash.CashHelper.EnsurePendingVerificationClearingAccountAsync(
+                _db, _scope.TenantId, _scope.UserId, now, deviceId, ct);
+            offlineClearingAccountId = clearing.Id;
+        }
+
         var fyLabel = InvoiceNumberFormatter.FinancialYearLabel(businessDate);
         var seriesKey = $"FY{fyLabel}";
         var seq = await _sequenceAllocator.AllocateNextAsync(_scope.TenantId, branchId, seriesKey, ct);
         var invoiceNumber = InvoiceNumberFormatter.FormatFyConsecutive(branch.Code, fyLabel, seq);
-
-        var deviceId = RequestAttribution.ResolveDeviceId(_scope, _clientContext);
-        var operationId = RequestAttribution.ResolveOperationId(_operationContext, _clientContext) ?? request.IdempotencyKey;
 
         // Step 6/7: create the new tax invoice sale + items (copying line data from the estimate/quotation)
         var newSale = Sale.CreateTaxInvoice(
@@ -140,7 +161,7 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
                 .ToDictionaryAsync(p => p.Id, ct)
             : new Dictionary<Guid, Muhaasib.Domain.Catalog.Product>();
 
-        var createdDiscrepancies = new List<CheckoutStockDiscrepancyDto>();
+        var preparedItems = new List<(SaleItem EstimateItem, SaleItem NewItem, bool IsSerialized, int? WarrantyMonths, bool RequiresSerial, string[] Serials)>();
         foreach (var item in estimate.Items)
         {
             Muhaasib.Domain.Catalog.Product? product = null;
@@ -170,98 +191,126 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
                 discountPercent: item.DiscountPercent,
                 isSavingsSpecialPriceApplied: item.IsSavingsSpecialPriceApplied,
                 savingsSpecialPriceSnapshot: item.SavingsSpecialPriceSnapshot,
+                unitOfMeasureSnapshot: item.UnitOfMeasureSnapshot,
+                enteredQty: item.EnteredQty,
+                enteredUnit: item.EnteredUnit,
                 igst: item.Igst,
                 gstRateSnapshot: item.GstRateSnapshot);
 
             newSale.AddItem(newItem);
             await _db.Set<SaleItem>().AddAsync(newItem, ct);
+            preparedItems.Add((item, newItem, isSerialized, warrantyMonths, requiresSerial, itemSerials));
+        }
 
-            var soldImeiIds = new List<Guid>();
-            if (item.ProductId.HasValue)
+        // Deduct stock in deterministic (ProductId, ProductVariantId) order to avoid lock-order deadlocks.
+        var createdDiscrepancies = new List<CheckoutStockDiscrepancyDto>();
+        foreach (var entry in preparedItems
+            .Where(x => x.EstimateItem.ProductId.HasValue)
+            .OrderBy(x => x.EstimateItem.ProductId!.Value)
+            .ThenBy(x => x.EstimateItem.ProductVariantId ?? Guid.Empty))
+        {
+            var item = entry.EstimateItem;
+            var newItem = entry.NewItem;
+            var deduction = await _stockService.DeductStockOrClampAsync(
+                branchId, item.ProductId!.Value, item.Qty,
+                MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
+                item.ProductVariantId, allowProductLevelFallback: true);
+
+            if (deduction.ShortageQty > 0)
             {
-                var deduction = await _stockService.DeductStockOrClampAsync(
-                    branchId, item.ProductId!.Value, item.Qty,
-                    MovementType.Sale, "Sale", newSale.Id.ToString(), ct,
-                    item.ProductVariantId, allowProductLevelFallback: true);
+                var discrepancy = PendingStockDiscrepancy.Create(
+                    _scope.TenantId,
+                    branchId,
+                    newSale.Id,
+                    newItem.Id,
+                    invoiceNumber,
+                    item.ProductId.Value,
+                    item.ProductVariantId,
+                    item.Qty,
+                    deduction.AvailableQtyBefore,
+                    deduction.UnitCost,
+                    isOfflineSync,
+                    _scope.UserId,
+                    now,
+                    deviceId,
+                    operationId);
 
-                if (deduction.ShortageQty > 0)
-                {
-                    var isOfflineSync = _clientContext?.IsOfflineSync == true;
-                    var discrepancy = PendingStockDiscrepancy.Create(
-                        _scope.TenantId,
-                        branchId,
-                        newSale.Id,
-                        newItem.Id,
+                await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
+                createdDiscrepancies.Add(new CheckoutStockDiscrepancyDto(
+                    discrepancy.Id,
+                    discrepancy.SaleItemId,
+                    discrepancy.ProductId,
+                    discrepancy.ProductVariantId,
+                    discrepancy.RequestedQty,
+                    discrepancy.AvailableQtyBeforeSale,
+                    discrepancy.ShortageQty,
+                    discrepancy.IsOfflineSync));
+
+                await _audit.WriteAsync(
+                    branchId,
+                    "inventory.stock_discrepancy.created",
+                    "PendingStockDiscrepancy",
+                    discrepancy.Id.ToString(),
+                    new
+                    {
+                        saleId = newSale.Id,
+                        saleItemId = newItem.Id,
                         invoiceNumber,
-                        item.ProductId.Value,
-                        item.ProductVariantId,
-                        item.Qty,
-                        deduction.AvailableQtyBefore,
-                        deduction.UnitCost,
-                        isOfflineSync,
-                        _scope.UserId,
-                        now,
-                        deviceId,
-                        operationId);
-
-                    await _db.Set<PendingStockDiscrepancy>().AddAsync(discrepancy, ct);
-                    createdDiscrepancies.Add(new CheckoutStockDiscrepancyDto(
-                        discrepancy.Id,
-                        discrepancy.SaleItemId,
-                        discrepancy.ProductId,
-                        discrepancy.ProductVariantId,
-                        discrepancy.RequestedQty,
-                        discrepancy.AvailableQtyBeforeSale,
-                        discrepancy.ShortageQty,
-                        discrepancy.IsOfflineSync));
-
-                    await _audit.WriteAsync(
-                        branchId,
-                        "inventory.stock_discrepancy.created",
-                        "PendingStockDiscrepancy",
-                        discrepancy.Id.ToString(),
-                        new
-                        {
-                            saleId = newSale.Id,
-                            saleItemId = newItem.Id,
-                            invoiceNumber,
-                            productId = item.ProductId.Value,
-                            productVariantId = item.ProductVariantId,
-                            requestedQty = item.Qty,
-                            availableQtyBeforeSale = deduction.AvailableQtyBefore,
-                            shortageQty = deduction.ShortageQty,
-                            isOfflineSync
-                        },
-                        ct);
-                }
-
-                foreach (var serial in itemSerials)
-                {
-                    var snapshot = await _stockService.LoadImeiForSaleAsync(branchId, serial, ct);
-                    await _stockService.SellImeiAsync(snapshot.Id, newSale.Id, newItem.Id, ct);
-                    soldImeiIds.Add(snapshot.Id);
-                }
+                        productId = item.ProductId.Value,
+                        productVariantId = item.ProductVariantId,
+                        requestedQty = item.Qty,
+                        availableQtyBeforeSale = deduction.AvailableQtyBefore,
+                        shortageQty = deduction.ShortageQty,
+                        isOfflineSync
+                    },
+                    ct);
             }
+        }
 
-            if (item.ProductId.HasValue && (isSerialized || warrantyMonths is > 0))
+        // Sell IMEIs in sorted row ID order after stock locks are held.
+        var soldImeiIdsByItemId = new Dictionary<Guid, List<Guid>>();
+        var pendingSerialSales = new List<(SaleItem NewItem, Guid ImeiRowId)>();
+        foreach (var entry in preparedItems.Where(x => x.EstimateItem.ProductId.HasValue && x.Serials.Length > 0))
+        {
+            var list = new List<Guid>(entry.Serials.Length);
+            foreach (var serial in entry.Serials)
             {
-                for (var unitIdx = 0; unitIdx < item.Qty; unitIdx++)
+                var snapshot = await _stockService.LoadImeiForSaleAsync(branchId, serial, ct);
+                pendingSerialSales.Add((entry.NewItem, snapshot.Id));
+                list.Add(snapshot.Id);
+            }
+            soldImeiIdsByItemId[entry.NewItem.Id] = list;
+        }
+
+        foreach (var (newItem, imeiRowId) in pendingSerialSales.OrderBy(x => x.ImeiRowId))
+        {
+            await _stockService.SellImeiAsync(imeiRowId, newSale.Id, newItem.Id, ct);
+        }
+
+        foreach (var entry in preparedItems)
+        {
+            var item = entry.EstimateItem;
+            if (item.ProductId.HasValue && (entry.IsSerialized || entry.WarrantyMonths is > 0))
+            {
+                var soldImeiIds = soldImeiIdsByItemId.GetValueOrDefault(entry.NewItem.Id);
+                var warrantyUnitCount = QuantityRules.IsInteger(item.Qty) ? (int)item.Qty : 1;
+                for (var unitIdx = 0; unitIdx < warrantyUnitCount; unitIdx++)
                 {
-                    var unitSerial = unitIdx < itemSerials.Length ? itemSerials[unitIdx] : null;
-                    var unitImeiId = unitIdx < soldImeiIds.Count ? soldImeiIds[unitIdx] : (Guid?)null;
+                    var unitSerial = unitIdx < entry.Serials.Length ? entry.Serials[unitIdx] : null;
+                    var unitImeiId = soldImeiIds is not null && unitIdx < soldImeiIds.Count ? soldImeiIds[unitIdx] : (Guid?)null;
                     var registration = WarrantyRegistration.Create(
                         _scope.TenantId,
                         branchId,
                         newSale.Id,
-                        newItem.Id,
+                        entry.NewItem.Id,
                         unitIdx + 1,
                         item.ProductId.Value,
                         item.ProductVariantId,
                         estimate.CustomerId,
                         estimate.CustomerName,
-                        isSerialized,
-                        warrantyMonths,
-                        requiresSerial,
+                        entry.IsSerialized,
+                        entry.WarrantyMonths,
+                        entry.RequiresSerial,
                         unitSerial,
                         unitImeiId,
                         _scope.UserId,
@@ -275,16 +324,44 @@ public class ConvertEstimateHandler : IRequestHandler<ConvertEstimateCommand, Co
 
         // Step 9: payments + ledger
         var (payments, totalPaid) = PaymentComposer.Compose(
-            _scope.TenantId, newSale.Id, request.Payments, businessDate, _scope.UserId, deviceId, operationId);
+            _scope.TenantId, newSale.Id, request.Payments, businessDate, _scope.UserId, deviceId, operationId,
+            createdAt: now, offlineClearingAccountId: offlineClearingAccountId);
 
-        foreach (var p in payments)
+        for (var pIdx = 0; pIdx < payments.Count; pIdx++)
         {
+            var p = payments[pIdx];
+            var (paymentRef, maskedDetails) = validatedPaymentMeta[pIdx];
+            var isPendingElectronic = offlineClearingAccountId.HasValue
+                && PaymentVerification.IsElectronicPaymentMode(p.PaymentMode);
+
             await _db.Set<CustomerPayment>().AddAsync(p, ct);
             await Muhaasib.Application.Cash.CashHelper.RecordPaymentAccountEntryAsync(
                 _db, _scope.TenantId, p.PaymentAccountId, branchId,
                 isInflow: true, p.Amount, businessDate,
-                "CustomerPayment", p.Id.ToString(), $"Estimate conversion {newSale.InvoiceNumber}",
+                "CustomerPayment", p.Id.ToString(),
+                isPendingElectronic
+                    ? $"Pending verification offline {p.PaymentMode} estimate conversion {newSale.InvoiceNumber}"
+                    : $"Estimate conversion {newSale.InvoiceNumber}",
                 _scope.UserId, deviceId, operationId, now, ct);
+
+            if (isPendingElectronic)
+            {
+                var verification = PaymentVerification.CreatePending(
+                    _scope.TenantId,
+                    branchId,
+                    p.Id,
+                    newSale.Id,
+                    p.PaymentMode,
+                    p.Amount,
+                    offlineClearingAccountId!.Value,
+                    _scope.UserId,
+                    now,
+                    paymentRef,
+                    maskedDetails,
+                    deviceId,
+                    operationId);
+                await _db.Set<PaymentVerification>().AddAsync(verification, ct);
+            }
         }
 
         if (totalPaid > 0)

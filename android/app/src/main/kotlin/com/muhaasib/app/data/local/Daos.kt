@@ -234,6 +234,9 @@ interface SaleDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(sale: SaleCacheEntity)
 
+    @Query("DELETE FROM cached_sales WHERE id = :id")
+    suspend fun deleteById(id: String)
+
     @Query("DELETE FROM cached_sales WHERE branchId = :branchId")
     suspend fun deleteForBranch(branchId: String)
 
@@ -299,6 +302,15 @@ interface OutboxDao {
     )
     suspend fun recoverInterruptedSyncing(now: Long): Int
 
+    @Query(
+        """
+        UPDATE outbox_operations
+        SET status = 'PENDING_SYNC', updatedAtEpochMs = :now, nextAttemptAtEpochMs = NULL
+        WHERE operationId = :operationId AND status = 'SYNCING'
+        """,
+    )
+    suspend fun releaseClaimToPending(operationId: String, now: Long): Int
+
     @Query("DELETE FROM outbox_operations")
     suspend fun clearAll()
 
@@ -343,6 +355,9 @@ interface QueueLimitCacheDao {
 interface BarcodeCacheDao {
     @Query("SELECT * FROM cached_barcodes WHERE normalizedBarcode = :normalizedBarcode ORDER BY isPrimary DESC")
     suspend fun findByNormalizedBarcode(normalizedBarcode: String): List<BarcodeCacheEntity>
+
+    @Query("SELECT * FROM cached_barcodes WHERE productVariantId = :variantId ORDER BY isPrimary DESC, barcode ASC")
+    suspend fun getForVariant(variantId: String): List<BarcodeCacheEntity>
 
     @Query("SELECT * FROM cached_barcodes WHERE productVariantId = :variantId ORDER BY isPrimary DESC, barcode ASC")
     fun observeForVariant(variantId: String): Flow<List<BarcodeCacheEntity>>

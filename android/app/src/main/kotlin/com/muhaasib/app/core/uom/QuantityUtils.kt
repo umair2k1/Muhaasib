@@ -33,7 +33,7 @@ object QuantityUtils {
 
     val ALL_UNITS: List<String> = listOf("pcs", "kg", "g", "L", "ml", "m", "cm", "box", "pack", "bag")
 
-    private val canonicalMap: Map<String, String> = ALL_UNITS.associateBy { it.lowercase() }
+    private val canonicalMap: Map<String, String> = ALL_UNITS.associateBy { it.lowercase(java.util.Locale.ROOT) }
 
     private val metricFactors: Map<Pair<String, String>, BigDecimal> = mapOf(
         ("kg" to "g") to BigDecimal("1000"),
@@ -47,13 +47,13 @@ object QuantityUtils {
     fun normalizeUnit(value: String?): String {
         val trimmed = value?.trim().orEmpty()
         if (trimmed.isEmpty()) return DEFAULT_UNIT
-        return canonicalMap[trimmed.lowercase()] ?: DEFAULT_UNIT
+        return canonicalMap[trimmed.lowercase(java.util.Locale.ROOT)] ?: DEFAULT_UNIT
     }
 
     fun tryNormalizeUnit(value: String?): String? {
         val trimmed = value?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
-        return canonicalMap[trimmed.lowercase()]
+        return canonicalMap[trimmed.lowercase(java.util.Locale.ROOT)]
     }
 
     fun metricCounterpart(unit: String): String? = when (normalizeUnit(unit)) {

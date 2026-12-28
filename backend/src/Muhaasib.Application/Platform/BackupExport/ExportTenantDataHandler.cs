@@ -147,7 +147,40 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 p.IsSerialized, p.WarrantyMonths, p.RequiresSerialForWarranty,
                 p.SavingsSpecialPrice,
                 p.UnitOfMeasure, p.AllowDecimalQty, p.SecondaryUnitOfMeasure, p.SecondaryToBaseFactor,
-                p.Mrp, p.ExchangePrice
+                p.Mrp, p.ExchangePrice, p.CategoryId
+            ))
+            .ToArrayAsync(ct);
+
+        var productCategories = await _db.Set<ProductCategory>().IgnoreQueryFilters()
+            .Where(c => c.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(c => c.CreatedAt)
+            .ThenBy(c => c.Id)
+            .Select(c => new BackupProductCategoryDto(
+                c.Id, c.TenantId, c.Name, c.Description, c.IsActive, c.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
+        var categoryAttributes = await _db.Set<CategoryAttribute>().IgnoreQueryFilters()
+            .Where(a => a.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(a => a.CategoryId)
+            .ThenBy(a => a.SortOrder)
+            .ThenBy(a => a.Id)
+            .Select(a => new BackupCategoryAttributeDto(
+                a.Id, a.TenantId, a.CategoryId, a.Key, a.Name, a.DataType, a.IsRequired,
+                a.Unit, a.AllowedValues.ToArray(), a.SortOrder, a.CreatedAt
+            ))
+            .ToArrayAsync(ct);
+
+        var productBarcodes = await _db.Set<ProductBarcode>().IgnoreQueryFilters()
+            .Where(b => b.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(b => b.CreatedAt)
+            .ThenBy(b => b.Id)
+            .Select(b => new BackupProductBarcodeDto(
+                b.Id, b.TenantId, b.ProductId, b.ProductVariantId, b.Barcode, b.NormalizedBarcode,
+                b.BarcodeType, b.Format, b.IsPrimary, b.CreatedAt, b.CreatedByUserId
             ))
             .ToArrayAsync(ct);
 
@@ -604,7 +637,8 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 v.Id, v.TenantId, v.ProductId, v.Sku, v.Name, v.SellPrice, v.PurchasePrice,
                 v.AttributeValues, v.IsDefault, v.IsActive, v.CreatedAt,
                 v.WholesalePrice, v.MinimumSellingPrice, v.SavingsSpecialPrice,
-                v.UnitOfMeasure, v.AllowDecimalQty, v.SecondaryUnitOfMeasure, v.SecondaryToBaseFactor
+                v.UnitOfMeasure, v.AllowDecimalQty, v.SecondaryUnitOfMeasure, v.SecondaryToBaseFactor,
+                v.Mrp, v.ExchangePrice
             ))
             .ToArrayAsync(ct);
 
@@ -956,6 +990,28 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
                 v.VerifiedByUserId, v.VerifiedAt, v.SettlementTransferId, v.ExceptionApprovalRequestId))
             .ToArrayAsync(ct);
 
+        var saleExchanges = await _db.Set<SaleExchange>().IgnoreQueryFilters()
+            .Where(ex => ex.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(ex => ex.CreatedAt)
+            .ThenBy(ex => ex.Id)
+            .Select(ex => new BackupSaleExchangeDto(
+                ex.Id, ex.TenantId, ex.BranchId, ex.OriginalSaleId, ex.ReplacementSaleId, ex.ReturnBranchId,
+                ex.ReturnAmount, ex.ReplacementAmount, ex.NetDifference, ex.Direction,
+                ex.SettlementAmount, ex.SettlementPaymentMode, ex.Reason, ex.CreatedBy, ex.CreatedAt,
+                ex.DeviceId, ex.OperationId))
+            .ToArrayAsync(ct);
+
+        var saleExchangeItems = await _db.Set<SaleExchangeItem>().IgnoreQueryFilters()
+            .Where(i => i.TenantId == tenantId)
+            .AsNoTracking()
+            .OrderBy(i => i.SaleExchangeId)
+            .ThenBy(i => i.Id)
+            .Select(i => new BackupSaleExchangeItemDto(
+                i.Id, i.TenantId, i.SaleExchangeId, i.OriginalSaleItemId, i.ProductId,
+                i.Qty, i.ReturnAmount, i.IsDamaged))
+            .ToArrayAsync(ct);
+
         var exportedAt = _clock.UtcNow;
         var dto = new TenantBackupDto(
             "2.0",
@@ -1042,7 +1098,12 @@ public class ExportTenantDataHandler : IRequestHandler<ExportTenantDataCommand, 
             paymentVerifications.Cast<object>().ToArray(),
             customerUdhaari.Cast<object>().ToArray(),
             customerUdhaariReversals.Cast<object>().ToArray(),
-            purchaseExtractionDrafts.Cast<object>().ToArray()
+            purchaseExtractionDrafts.Cast<object>().ToArray(),
+            productCategories.Cast<object>().ToArray(),
+            categoryAttributes.Cast<object>().ToArray(),
+            productBarcodes.Cast<object>().ToArray(),
+            saleExchanges.Cast<object>().ToArray(),
+            saleExchangeItems.Cast<object>().ToArray()
         );
 
         if (request.UploadPlaintextToStorage)

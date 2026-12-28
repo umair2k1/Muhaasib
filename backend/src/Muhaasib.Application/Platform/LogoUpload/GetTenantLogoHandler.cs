@@ -98,17 +98,17 @@ public class GetTenantLogoHandler : IRequestHandler<GetTenantLogoQuery, LogoImag
         }
 
         StoredObject? stored = null;
-        if (!string.IsNullOrWhiteSpace(logoKey))
+        if (LogoKeyValidator.TryNormalizeAndValidate(request.TenantId, logoKey, _storageOptions.MediaBucket, out var validatedLogoKey))
         {
             var mediaBucket = string.IsNullOrWhiteSpace(_storageOptions.MediaBucket)
                 ? "muhaasib-media"
                 : _storageOptions.MediaBucket;
-            stored = await _storage.GetAsync(mediaBucket, logoKey, ct);
+            stored = await _storage.GetAsync(mediaBucket, validatedLogoKey!, ct);
             if (stored is null && !string.Equals(mediaBucket, "muhaasib-media", StringComparison.OrdinalIgnoreCase))
             {
-                stored = await _storage.GetAsync("muhaasib-media", logoKey, ct);
+                stored = await _storage.GetAsync("muhaasib-media", validatedLogoKey!, ct);
             }
-            stored ??= await _storage.GetAsync("storeos-media", logoKey, ct);
+            stored ??= await _storage.GetAsync("storeos-media", validatedLogoKey!, ct);
         }
 
         if (stored != null && stored.Content.Length > 0)

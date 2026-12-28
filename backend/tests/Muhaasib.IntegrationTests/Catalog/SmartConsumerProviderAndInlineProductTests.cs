@@ -81,10 +81,12 @@ public class SmartConsumerProviderUnitTests
         var provider = CreateProvider(stub);
 
         provider.RequiresTenantOptIn.Should().BeTrue();
-        var hit = await provider.LookupAsync(SampleEan13, CancellationToken.None);
+        var result = await provider.LookupAsync(SampleEan13, CancellationToken.None);
 
         stub.CallCount.Should().Be(1);
         stub.LastUri!.ToString().Should().Contain("01%2F08906191452821");
+        result.Status.Should().Be(ExternalBarcodeLookupStatus.Found);
+        var hit = result.Hit;
         hit.Should().NotBeNull();
         hit!.SourceProvider.Should().Be(SmartConsumerProductProvider.ProviderId);
         hit.ProductName.Should().Be("COZYSIP MUG (APPROX 250ML)");
@@ -116,8 +118,9 @@ public class SmartConsumerProviderUnitTests
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         }));
 
-        var hit = await provider.LookupAsync(SampleEan13, CancellationToken.None);
-        hit!.GstRate.Should().Be(18m);
+        var result = await provider.LookupAsync(SampleEan13, CancellationToken.None);
+        result.Status.Should().Be(ExternalBarcodeLookupStatus.Found);
+        result.Hit!.GstRate.Should().Be(18m);
     }
 
     [Fact]
@@ -127,21 +130,21 @@ public class SmartConsumerProviderUnitTests
         {
             Content = new StringContent("""{"status":true,"data":[{"name":"Wrong","gtin":"8901234567890"}]}""", Encoding.UTF8, "application/json")
         }));
-        (await mismatch.LookupAsync(SampleEan13, CancellationToken.None)).Should().BeNull();
+        (await mismatch.LookupAsync(SampleEan13, CancellationToken.None)).Status.Should().Be(ExternalBarcodeLookupStatus.NotFound);
 
         var stub = new StubHandler(_ => throw new HttpRequestException("down"));
         var badChecksum = CreateProvider(stub);
-        (await badChecksum.LookupAsync("8906191452820", CancellationToken.None)).Should().BeNull();
+        (await badChecksum.LookupAsync("8906191452820", CancellationToken.None)).Status.Should().Be(ExternalBarcodeLookupStatus.NotFound);
         stub.CallCount.Should().Be(0);
 
         var serverDown = CreateProvider(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError)));
-        (await serverDown.LookupAsync(SampleEan13, CancellationToken.None)).Should().BeNull();
+        (await serverDown.LookupAsync(SampleEan13, CancellationToken.None)).Status.Should().Be(ExternalBarcodeLookupStatus.TransientFailure);
 
         var badJson = CreateProvider(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent("{not-json", Encoding.UTF8, "application/json")
         }));
-        (await badJson.LookupAsync(SampleEan13, CancellationToken.None)).Should().BeNull();
+        (await badJson.LookupAsync(SampleEan13, CancellationToken.None)).Status.Should().Be(ExternalBarcodeLookupStatus.TransientFailure);
     }
 }
 
@@ -157,10 +160,13 @@ public class BarcodeLookupAndInlineProductIntegrationTests : IAsyncLifetime
         public bool IsEnabled => true;
         public bool RequiresTenantOptIn => optIn;
 
-        public Task<ExternalBarcodeHit?> LookupAsync(string normalizedBarcode, CancellationToken ct)
+        public Task<ExternalBarcodeLookupResult> LookupAsync(string normalizedBarcode, CancellationToken ct)
         {
             Calls++;
-            return Task.FromResult(lookup(normalizedBarcode));
+            var hit = lookup(normalizedBarcode);
+            return Task.FromResult(hit is not null
+                ? ExternalBarcodeLookupResult.Found(hit)
+                : ExternalBarcodeLookupResult.NotFound());
         }
     }
 

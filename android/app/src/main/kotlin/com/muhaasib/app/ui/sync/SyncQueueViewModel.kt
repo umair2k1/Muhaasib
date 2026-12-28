@@ -59,6 +59,7 @@ class SyncQueueViewModel @Inject constructor(
 
     private val localState = MutableStateFlow(LocalSyncUiState())
     private val pendingVerificationActionKeys = mutableMapOf<String, String>()
+    private val inFlightVerificationIds = mutableSetOf<String>()
 
     suspend fun buildReceiptCopy(op: OutboxOperationEntity) = outboxRepository.buildReceiptCopy(op)
 
@@ -138,7 +139,7 @@ class SyncQueueViewModel @Inject constructor(
     }
 
     fun refreshPaymentVerifications() {
-        if (!uiState.value.globalStatus.isOnline && authRepository.session.value == null) return
+        if (!uiState.value.globalStatus.isOnline || authRepository.session.value == null) return
         viewModelScope.launch {
             localState.update { it.copy(isLoadingVerifications = true) }
             val pvRes = safeApiCall {
@@ -185,35 +186,40 @@ class SyncQueueViewModel @Inject constructor(
         evidence: String,
         paymentReference: String?,
     ) {
+        if (!inFlightVerificationIds.add(verificationId)) return
         val normalizedRef = paymentReference?.trim()?.takeIf { it.isNotEmpty() }
         val normalizedEvidence = evidence.trim()
         val keyScope = "verify:$verificationId:$settlementAccountId:$normalizedEvidence:${normalizedRef.orEmpty()}"
         val idempotencyKey = pendingVerificationActionKeys.getOrPut(keyScope) { UUID.randomUUID().toString() }
         viewModelScope.launch {
-            localState.update { it.copy(isLoadingVerifications = true, lastError = null) }
-            val res = safeApiCall {
-                apiProvider.paymentVerificationsApi().paymentVerificationsVerify(
-                    id = verificationId,
-                    verifyPaymentVerificationBody = VerifyPaymentVerificationBody(
-                        settlementAccountId = settlementAccountId,
-                        evidence = normalizedEvidence,
-                        paymentReference = normalizedRef,
-                    ),
-                    idempotencyKey = idempotencyKey,
-                )
-            }
-            when (res) {
-                is AppResult.Failure -> localState.update { it.copy(isLoadingVerifications = false, lastError = res.error) }
-                is AppResult.Success -> {
-                    pendingVerificationActionKeys.remove(keyScope)
-                    localState.update {
-                        it.copy(
-                            isLoadingVerifications = false,
-                            statusMessage = "Payment verified and settled from CLR-PENDING.",
-                        )
-                    }
-                    refreshPaymentVerifications()
+            try {
+                localState.update { it.copy(isLoadingVerifications = true, lastError = null) }
+                val res = safeApiCall {
+                    apiProvider.paymentVerificationsApi().paymentVerificationsVerify(
+                        id = verificationId,
+                        verifyPaymentVerificationBody = VerifyPaymentVerificationBody(
+                            settlementAccountId = settlementAccountId,
+                            evidence = normalizedEvidence,
+                            paymentReference = normalizedRef,
+                        ),
+                        idempotencyKey = idempotencyKey,
+                    )
                 }
+                when (res) {
+                    is AppResult.Failure -> localState.update { it.copy(isLoadingVerifications = false, lastError = res.error) }
+                    is AppResult.Success -> {
+                        pendingVerificationActionKeys.remove(keyScope)
+                        localState.update {
+                            it.copy(
+                                isLoadingVerifications = false,
+                                statusMessage = "Payment verified and settled from CLR-PENDING.",
+                            )
+                        }
+                        refreshPaymentVerifications()
+                    }
+                }
+            } finally {
+                inFlightVerificationIds.remove(verificationId)
             }
         }
     }
@@ -225,36 +231,41 @@ class SyncQueueViewModel @Inject constructor(
         evidence: String,
         actualSettledAmount: BigDecimal?,
     ) {
+        if (!inFlightVerificationIds.add(verificationId)) return
         val normalizedReason = reason.trim()
         val normalizedEvidence = evidence.trim()
         val keyScope = "flag:$verificationId:$exceptionStatus:$normalizedReason:$normalizedEvidence:${actualSettledAmount?.toPlainString().orEmpty()}"
         val idempotencyKey = pendingVerificationActionKeys.getOrPut(keyScope) { UUID.randomUUID().toString() }
         viewModelScope.launch {
-            localState.update { it.copy(isLoadingVerifications = true, lastError = null) }
-            val res = safeApiCall {
-                apiProvider.paymentVerificationsApi().paymentVerificationsFlagMismatch(
-                    id = verificationId,
-                    flagPaymentVerificationExceptionBody = FlagPaymentVerificationExceptionBody(
-                        exceptionStatus = exceptionStatus,
-                        reason = normalizedReason,
-                        evidence = normalizedEvidence,
-                        actualSettledAmount = actualSettledAmount,
-                    ),
-                    idempotencyKey = idempotencyKey,
-                )
-            }
-            when (res) {
-                is AppResult.Failure -> localState.update { it.copy(isLoadingVerifications = false, lastError = res.error) }
-                is AppResult.Success -> {
-                    pendingVerificationActionKeys.remove(keyScope)
-                    localState.update {
-                        it.copy(
-                            isLoadingVerifications = false,
-                            statusMessage = "Exception raised ($exceptionStatus) for owner review.",
-                        )
-                    }
-                    refreshPaymentVerifications()
+            try {
+                localState.update { it.copy(isLoadingVerifications = true, lastError = null) }
+                val res = safeApiCall {
+                    apiProvider.paymentVerificationsApi().paymentVerificationsFlagMismatch(
+                        id = verificationId,
+                        flagPaymentVerificationExceptionBody = FlagPaymentVerificationExceptionBody(
+                            exceptionStatus = exceptionStatus,
+                            reason = normalizedReason,
+                            evidence = normalizedEvidence,
+                            actualSettledAmount = actualSettledAmount,
+                        ),
+                        idempotencyKey = idempotencyKey,
+                    )
                 }
+                when (res) {
+                    is AppResult.Failure -> localState.update { it.copy(isLoadingVerifications = false, lastError = res.error) }
+                    is AppResult.Success -> {
+                        pendingVerificationActionKeys.remove(keyScope)
+                        localState.update {
+                            it.copy(
+                                isLoadingVerifications = false,
+                                statusMessage = "Exception raised ($exceptionStatus) for owner review.",
+                            )
+                        }
+                        refreshPaymentVerifications()
+                    }
+                }
+            } finally {
+                inFlightVerificationIds.remove(verificationId)
             }
         }
     }

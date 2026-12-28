@@ -36,6 +36,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 export DOTNET_ROLL_FORWARD=Major
+export ASPNETCORE_ENVIRONMENT=Development
 
 RUN_ARGS=(dotnet run --no-launch-profile -c "$CONFIGURATION" --project "$API_PROJECT")
 if [[ "$NO_BUILD" == true ]]; then

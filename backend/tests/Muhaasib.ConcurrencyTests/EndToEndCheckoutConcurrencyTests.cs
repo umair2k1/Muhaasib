@@ -77,11 +77,14 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
             DELETE FROM approval_requests WHERE tenant_id = @t;
             DELETE FROM customers WHERE tenant_id = @t;
             DELETE FROM idempotency_keys WHERE tenant_id = @t;
+            DELETE FROM inventory_cost_history WHERE tenant_id = @t;
             DELETE FROM inventory_movements WHERE tenant_id = @t;
             DELETE FROM inventory_imeis WHERE tenant_id = @t;
             DELETE FROM branch_inventory WHERE tenant_id = @t;
             DELETE FROM products WHERE tenant_id = @t;
             DELETE FROM invoice_sequences WHERE tenant_id = @t;
+            DELETE FROM user_role_assignments WHERE role_id IN (SELECT id FROM roles WHERE tenant_id = @t);
+            DELETE FROM roles WHERE tenant_id = @t;
             DELETE FROM users WHERE tenant_id = @t;
             DELETE FROM branches WHERE tenant_id = @t;
             DELETE FROM tenants WHERE id = @t;";
@@ -481,6 +484,7 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
         var now = DateTimeOffset.UtcNow;
         var worker = User.Create(_tenantId, $"worker-{Guid.NewGuid():N}@test.local", "hash", "Worker");
         var owner = User.Create(_tenantId, $"owner-{Guid.NewGuid():N}@test.local", "hash", "Owner");
+        var ownerRole = Role.Create(_tenantId, $"Owner-{Guid.NewGuid():N}", isOwner: true);
         var product = Product.Create(_tenantId, "Discount Approval Item", "Cookware", 1000m, 500m, 18m, "73239390");
         var approval = ApprovalRequest.Create(
             _tenantId,
@@ -498,12 +502,23 @@ public class EndToEndCheckoutConcurrencyTests : IAsyncLifetime
         await using (var db = new MuhaasibDbContext(options, new NullAccessScope()))
         {
             db.Users.AddRange(worker, owner);
+            db.Roles.Add(ownerRole);
             db.Products.Add(product);
             var inv = BranchInventory.Create(_tenantId, _branchId, product.Id);
             inv.IncreaseStock(20, 500m);
             db.BranchInventories.Add(inv);
             db.ApprovalRequests.Add(approval);
             await db.SaveChangesAsync();
+        }
+
+        await using (var conn = new NpgsqlConnection(_fixture.OwnerConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var roleCmd = new NpgsqlCommand(
+                "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES (@uId, @rId, NULL);", conn);
+            roleCmd.Parameters.AddWithValue("uId", owner.Id);
+            roleCmd.Parameters.AddWithValue("rId", ownerRole.Id);
+            await roleCmd.ExecuteNonQueryAsync();
         }
 
         var successes = new ConcurrentBag<CheckoutResult>();

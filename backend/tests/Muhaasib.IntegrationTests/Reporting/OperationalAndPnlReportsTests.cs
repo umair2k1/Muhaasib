@@ -124,7 +124,6 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         db.RolePermissions.Add(RolePermission.Create(_managerRoleId, PermissionCatalog.ReportsProfitView));
         db.RolePermissions.Add(RolePermission.Create(_managerRoleId, PermissionCatalog.ExpensesManage));
 
-        db.UserRoleAssignments.Add(UserRoleAssignment.Create(_ownerUserId, _ownerRoleId, _branchAId));
         db.UserBranches.Add(UserBranch.Create(_ownerUserId, _branchAId, isDefault: true));
         db.UserBranches.Add(UserBranch.Create(_ownerUserId, _branchBId, isDefault: false));
 
@@ -311,6 +310,9 @@ public class OperationalAndPnlReportsTests : IAsyncLifetime
         db.Devices.Add(Device.CreateApprovedBootstrap(_tenantId, "test-device", "Test Device", DevicePlatform.Web, _ownerUserId, ToUtc(_day1, 7, 0)));
 
         await db.SaveChangesAsync();
+        await db.ExecuteRawSqlAsync(
+            "INSERT INTO user_role_assignments (user_id, role_id, branch_id) VALUES ({0}, {1}, NULL)",
+            new object[] { _ownerUserId, _ownerRoleId });
     }
 
     public async Task DisposeAsync()

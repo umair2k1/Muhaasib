@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.muhaasib.app.core.network.AppResult
 import com.muhaasib.app.core.network.DeviceIdentityProvider
 import com.muhaasib.app.core.network.MuhaasibApiProvider
 import com.muhaasib.app.core.network.MuhaasibHeadersInterceptor
@@ -24,6 +25,7 @@ import com.muhaasib.app.data.local.PaymentVerificationStatuses
 import com.muhaasib.app.data.local.QueueLimitCacheEntity
 import com.muhaasib.app.data.offline.GlobalSyncBadgeState
 import com.muhaasib.app.data.offline.OfflineCheckoutLinePayload
+import com.muhaasib.app.data.offline.OfflineCheckoutPayload
 import com.muhaasib.app.data.offline.OfflineEnqueueOutcome
 import com.muhaasib.app.data.offline.OfflinePaymentLinePayload
 import com.muhaasib.app.data.offline.OfflineSyncEngine
@@ -31,18 +33,23 @@ import com.muhaasib.app.data.offline.OfflineSyncScheduler
 import com.muhaasib.app.data.offline.OutboxRepository
 import com.muhaasib.app.data.repository.AuthRepository
 import com.muhaasib.app.data.repository.BarcodeRepository
+import com.muhaasib.app.data.repository.CashRepository
 import com.muhaasib.app.data.repository.CatalogueAndInventoryRepository
 import com.muhaasib.app.data.repository.SessionCacheCoordinator
 import com.muhaasib.app.ui.inventory.InventoryViewModel
+import com.muhaasib.app.ui.sync.SyncQueueViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -63,6 +70,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.math.BigDecimal
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -494,5 +503,221 @@ class OfflineSyncEngineTests {
         val restoredMovements = db.provisionalInventoryDao().getForBranch("branch-1")
         assertEquals(1, restoredMovements.size)
         assertEquals(BigDecimal("-1"), restoredMovements.first().qtyDelta)
+    }
+
+    @Test
+    fun c5_queueLimitPolicy_nullHardLimitBreached_failsClosedToNeedsAttention() = runBlocking {
+        val enqueued = outboxRepo.enqueueSaleCheckout(
+            branchId = "branch-1",
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
+            customerId = null,
+            walkInCustomerName = "Walk-in",
+            invoiceDiscount = BigDecimal.ZERO,
+            payments = listOf(OfflinePaymentLinePayload("Cash", BigDecimal("1500.00"))),
+            description = null,
+            estimatedGrandTotal = BigDecimal("1500.00"),
+            saveWithOwnerReview = true,
+        ) as OfflineEnqueueOutcome.Enqueued
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/sync/limits") -> MockResponse().setResponseCode(200).setBody("""{"effectiveScope":"Default","effectiveRule":{}}""")
+                    path == "/api/sync/policy/evaluate" -> MockResponse().setResponseCode(200).setBody("""{"decision":"unknown"}""")
+                    path == "/api/approvals" -> MockResponse().setResponseCode(201).setBody("""{"id":"appr-null-1","decision":"Pending"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        setOnline(true)
+        val batch = syncEngine.syncPendingOperations(forceManual = false)
+        assertEquals(0, batch.syncedCount)
+        assertEquals(1, batch.needsAttentionCount)
+        val op = db.outboxDao().getById(enqueued.operationId)!!
+        assertEquals(OutboxStatuses.NEEDS_ATTENTION, op.status)
+        assertEquals("appr-null-1", op.approvalRequestId)
+        assertEquals(clock.nowEpochMs(), op.lastAttemptAtEpochMs)
+    }
+
+    @Test
+    fun m20_retryGuards_deleteLocalSale_andLastAttemptTimestampPreserved() = runBlocking {
+        val enqueued = outboxRepo.enqueueSaleCheckout(
+            branchId = "branch-1",
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
+            customerId = null,
+            walkInCustomerName = "Walk-in",
+            invoiceDiscount = BigDecimal.ZERO,
+            payments = listOf(OfflinePaymentLinePayload("Cash", BigDecimal("1500.00"))),
+            description = null,
+            estimatedGrandTotal = BigDecimal("1500.00"),
+        ) as OfflineEnqueueOutcome.Enqueued
+
+        assertNotNull(db.saleDao().getById(enqueued.localEntityId))
+
+        // retryOperation rejects actively SYNCING rows
+        db.outboxDao().claimForSync(enqueued.operationId, listOf(OutboxStatuses.PENDING_SYNC), clock.nowEpochMs())
+        val syncingRetry = outboxRepo.retryOperation(enqueued.operationId)
+        assertTrue(syncingRetry is AppResult.Failure)
+        assertEquals("invalid_operation_state", (syncingRetry as AppResult.Failure).error.code)
+
+        // Reset back to PENDING_SYNC to verify successful sync deletes local-sale-* and stamps lastAttemptAtEpochMs
+        db.outboxDao().releaseClaimToPending(enqueued.operationId, clock.nowEpochMs())
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/sync/limits") -> MockResponse().setResponseCode(200).setBody("""{"effectiveScope":"Default","effectiveRule":{}}""")
+                    path == "/api/pos/checkout" -> MockResponse().setResponseCode(201).setBody(
+                        """{"saleId":"server-sale-m20","invoiceNumber":"B01/26-27/000200","grandTotal":1500.00,"amountPaid":1500.00,"balance":0.00,"saleDate":"2026-12-25T00:00:00Z"}""",
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        setOnline(true)
+        val batch = syncEngine.syncPendingOperations(forceManual = false)
+        assertEquals(1, batch.syncedCount)
+        assertNull(db.saleDao().getById(enqueued.localEntityId))
+        assertNotNull(db.saleDao().getById("server-sale-m20"))
+        val syncedOp = db.outboxDao().getById(enqueued.operationId)!!
+        assertEquals(clock.nowEpochMs(), syncedOp.lastAttemptAtEpochMs)
+
+        // retryOperation rejects already SYNCED rows
+        val syncedRetry = outboxRepo.retryOperation(enqueued.operationId)
+        assertTrue(syncedRetry is AppResult.Failure)
+        assertEquals("invalid_operation_state", (syncedRetry as AppResult.Failure).error.code)
+    }
+
+    @Test
+    fun m20_cancellationDuringDispatch_releasesSyncingClaimToPending() = runBlocking {
+        val enqueued = outboxRepo.enqueueSaleCheckout(
+            branchId = "branch-1",
+            lines = listOf(OfflineCheckoutLinePayload("p1", "Cooker 5L", BigDecimal("1"))),
+            customerId = null,
+            walkInCustomerName = "Walk-in",
+            invoiceDiscount = BigDecimal.ZERO,
+            payments = listOf(OfflinePaymentLinePayload("Cash", BigDecimal("1500.00"))),
+            description = null,
+            estimatedGrandTotal = BigDecimal("1500.00"),
+        ) as OfflineEnqueueOutcome.Enqueued
+
+        val checkoutStarted = CountDownLatch(1)
+        val allowResponse = CountDownLatch(1)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/sync/limits") -> MockResponse().setResponseCode(200).setBody("""{"effectiveScope":"Default","effectiveRule":{}}""")
+                    path == "/api/pos/checkout" -> {
+                        checkoutStarted.countDown()
+                        allowResponse.await(5, TimeUnit.SECONDS)
+                        MockResponse().setResponseCode(201).setBody(
+                            """{"saleId":"server-sale-late","invoiceNumber":"B01/26-27/000201","grandTotal":1500.00,"amountPaid":1500.00,"balance":0.00}""",
+                        )
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        setOnline(true)
+        val job = launch(Dispatchers.IO) {
+            syncEngine.syncPendingOperations(forceManual = false)
+        }
+        try {
+            assertTrue(checkoutStarted.await(5, TimeUnit.SECONDS))
+            assertEquals(OutboxStatuses.SYNCING, db.outboxDao().getById(enqueued.operationId)?.status)
+            job.cancelAndJoin()
+            assertEquals(OutboxStatuses.PENDING_SYNC, db.outboxDao().getById(enqueued.operationId)?.status)
+        } finally {
+            allowResponse.countDown()
+        }
+    }
+
+    @Test
+    fun m19_buildReceiptCopy_preservesDiscountsGiftPercentDiscountGstinHsnAndGst() = runBlocking {
+        val enqueued = outboxRepo.enqueueSaleCheckout(
+            branchId = "branch-1",
+            lines = listOf(
+                OfflineCheckoutLinePayload(
+                    productId = "p1",
+                    productName = "Cooker 5L",
+                    qty = BigDecimal("1"),
+                    unitPrice = BigDecimal("1000.00"),
+                    discountPercent = BigDecimal("10"),
+                    lineDiscountAmount = BigDecimal("100.00"),
+                    hsnCode = "7615",
+                    gstRate = BigDecimal("18.00"),
+                ),
+                OfflineCheckoutLinePayload(
+                    productId = "p2",
+                    productName = "Ladle",
+                    qty = BigDecimal("1"),
+                    isGift = true,
+                    unitPrice = BigDecimal("250.00"),
+                    gstRate = BigDecimal("12.00"),
+                ),
+            ),
+            customerId = null,
+            walkInCustomerName = "Walk-in",
+            invoiceDiscount = BigDecimal.ZERO,
+            invoiceDiscountPercent = BigDecimal("10"),
+            payments = listOf(OfflinePaymentLinePayload("Cash", BigDecimal("810.00"))),
+            description = null,
+            estimatedGrandTotal = BigDecimal("810.00"),
+        ) as OfflineEnqueueOutcome.Enqueued
+
+        val stored = db.outboxDao().getById(enqueued.operationId)!!
+        val enrichedPayload = com.muhaasib.app.core.network.MuhaasibJson.instance
+            .decodeFromString<OfflineCheckoutPayload>(stored.payloadJson)
+            .copy(shopGstin = "27AABCU9603R1ZM")
+        val updatedOp = stored.copy(
+            payloadJson = com.muhaasib.app.core.network.MuhaasibJson.instance.encodeToString(enrichedPayload),
+        )
+        db.outboxDao().upsert(updatedOp)
+
+        val receipt = outboxRepo.buildReceiptCopy(updatedOp).getOrThrow()
+        assertEquals("27AABCU9603R1ZM", receipt.shopGstin)
+        assertEquals("7615", receipt.lines[0].hsnCode)
+        assertEquals(BigDecimal("100.00"), receipt.lines[0].discountAmount)
+        assertEquals(BigDecimal("900.00"), receipt.lines[0].lineTotal)
+        assertTrue(receipt.lines[1].isGift)
+        assertEquals(0, BigDecimal.ZERO.compareTo(receipt.lines[1].unitPrice))
+        assertEquals(0, BigDecimal.ZERO.compareTo(receipt.lines[1].lineTotal))
+        assertEquals(BigDecimal("90.00"), receipt.invoiceDiscount)
+        // Inclusive 18% GST on 810.00 => taxable 686.44, GST 123.56, CGST 61.78, SGST 61.78
+        assertEquals(BigDecimal("61.78"), receipt.cgstAmount)
+        assertEquals(BigDecimal("61.78"), receipt.sgstAmount)
+    }
+
+    @Test
+    fun m22_isElectronicPaymentMode_includesBankTransferAndCheque() {
+        assertTrue(OutboxRepository.isElectronicPaymentMode("BankTransfer"))
+        assertTrue(OutboxRepository.isElectronicPaymentMode("banktransfer"))
+        assertTrue(OutboxRepository.isElectronicPaymentMode("Cheque"))
+        assertTrue(OutboxRepository.isElectronicPaymentMode("CHEQUE"))
+        assertFalse(OutboxRepository.isElectronicPaymentMode("Cash"))
+        assertFalse(OutboxRepository.isElectronicPaymentMode("Credit"))
+    }
+
+    @Test
+    fun syncQueueViewModel_offlineWithActiveSession_skipsVerificationFetch() = runBlocking {
+        setOnline(false)
+        val vm = SyncQueueViewModel(
+            authRepository = authRepo,
+            outboxRepository = outboxRepo,
+            offlineSyncScheduler = syncScheduler,
+            apiProvider = apiProvider,
+            cashRepository = CashRepository(apiProvider),
+        )
+        try {
+            vm.refreshPaymentVerifications()
+            assertEquals(0, server.requestCount)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
     }
 }

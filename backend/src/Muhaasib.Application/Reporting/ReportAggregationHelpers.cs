@@ -7,6 +7,7 @@ using Muhaasib.Application.Reporting.DailySales;
 using Muhaasib.Domain.Common;
 using Muhaasib.Domain.Customers;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Platform;
 using Muhaasib.Domain.Sales;
@@ -79,6 +80,49 @@ public sealed class PaymentModeAccumulator
 public static class ReportAggregationHelpers
 {
     public const int MaxRangeDays = 366;
+
+    public static async Task<bool> IsLiveOwnerAsync(
+        IReportingDbContext db,
+        Guid tenantId,
+        Guid userId,
+        CancellationToken ct)
+    {
+        var rows = await (
+            from ura in db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
+            join r in db.Set<Role>().IgnoreQueryFilters().AsNoTracking() on ura.RoleId equals r.Id
+            join b in db.Set<Branch>().IgnoreQueryFilters().AsNoTracking() on ura.BranchId equals b.Id into branchGroup
+            from b in branchGroup.DefaultIfEmpty()
+            where r.TenantId == tenantId && ura.UserId == userId && r.IsOwner
+            select new { BranchId = b == null ? (Guid?)null : b.Id })
+            .ToListAsync(ct);
+
+        return rows.Any(x => x.BranchId == null);
+    }
+
+    public static async Task<bool> HasLiveOwnerOrPermissionAsync(
+        IReportingDbContext db,
+        Guid tenantId,
+        Guid userId,
+        string permissionCode,
+        CancellationToken ct)
+    {
+        if (await IsLiveOwnerAsync(db, tenantId, userId, ct))
+        {
+            return true;
+        }
+
+        return await db.Set<UserRoleAssignment>().IgnoreQueryFilters().AsNoTracking()
+            .Join(db.Set<Role>().IgnoreQueryFilters().AsNoTracking(),
+                ura => ura.RoleId,
+                r => r.Id,
+                (ura, r) => new { ura.UserId, ura.RoleId, r.TenantId })
+            .Where(x => x.TenantId == tenantId && x.UserId == userId)
+            .Join(db.Set<RolePermission>().IgnoreQueryFilters().AsNoTracking(),
+                x => x.RoleId,
+                rp => rp.RoleId,
+                (_, rp) => rp.PermissionCode)
+            .AnyAsync(code => code == permissionCode, ct);
+    }
 
     public static SalesMetrics ComputeSalesMetrics(
         IEnumerable<Sale> sales,

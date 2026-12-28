@@ -4,6 +4,7 @@ using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Catalog;
 using Muhaasib.Domain.Exceptions;
 using Muhaasib.Domain.FinanceOps;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Inventory;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tenancy;
@@ -43,6 +44,12 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
 
     public async Task<DashboardDto> Handle(GetDashboardQuery request, CancellationToken ct)
     {
+        if (!_scope.IsAuthenticated)
+            throw new DomainException("unauthenticated", "Authentication is required.");
+
+        var canViewProfit = await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+            _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct);
+
         var tenant = await _db.Set<Tenant>()
             .Where(t => t.Id == _scope.TenantId)
             .Select(t => new { t.Timezone })
@@ -237,7 +244,7 @@ public class GetDashboardHandler : IRequestHandler<GetDashboardQuery, DashboardD
         return new DashboardDto(
             TodayRevenue: todayRevenue,
             TodayInvoiceCount: todayInvoiceCount,
-            MonthlyProfit: monthlyProfit,
+            MonthlyProfit: canViewProfit ? monthlyProfit : 0m,
             LowStockItems: lowStockItems,
             TopSellingItems: topSellingItems,
             SevenDayRevenue: sevenDayRevenue,

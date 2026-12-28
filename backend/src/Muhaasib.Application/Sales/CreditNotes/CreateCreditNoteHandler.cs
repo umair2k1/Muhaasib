@@ -197,19 +197,23 @@ public sealed class CreateCreditNoteHandler : IRequestHandler<CreateCreditNoteCo
                     .FirstOrDefaultAsync(p => p.Id == line.ProductId.Value && p.TenantId == _scope.TenantId, ct)
                     ?? throw new DomainValidationException("product_not_found", $"Product '{line.ProductId.Value}' not found.");
 
+                ProductVariant? variant = null;
                 if (line.ProductVariantId.HasValue)
                 {
-                    var variantExists = await _db.Set<ProductVariant>().AsNoTracking()
-                        .AnyAsync(v => v.Id == line.ProductVariantId.Value
+                    variant = await _db.Set<ProductVariant>().AsNoTracking()
+                        .FirstOrDefaultAsync(v => v.Id == line.ProductVariantId.Value
                                     && v.ProductId == line.ProductId.Value
                                     && v.TenantId == _scope.TenantId, ct);
-                    if (!variantExists)
+                    if (variant is null)
                     {
                         throw new DomainValidationException(
                             "variant_not_found",
                             $"Product variant '{line.ProductVariantId.Value}' was not found for product '{line.ProductId.Value}'.");
                     }
                 }
+
+                var effectiveUom = product.ResolveEffectiveUom(variant);
+                QuantityRules.ConvertToBase(line.Qty, null, effectiveUom, allowZero: false, fieldName: "Return quantity");
             }
             else if (line.ProductVariantId.HasValue)
             {

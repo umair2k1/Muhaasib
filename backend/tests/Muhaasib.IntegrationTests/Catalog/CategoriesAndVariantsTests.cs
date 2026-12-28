@@ -97,6 +97,7 @@ public class CategoriesAndVariantsTests : IAsyncLifetime
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand(
             "DELETE FROM audit_log WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +
             "DELETE FROM purchases WHERE tenant_id = @tId; " +
             "DELETE FROM purchase_invoices WHERE tenant_id = @tId; " +

@@ -79,16 +79,16 @@ internal static class SaleReturnStockHelper
         {
             var shortageQty = await db.Set<PendingStockDiscrepancy>().AsNoTracking()
                 .Where(d => d.TenantId == sale.TenantId && d.SaleItemId == item.Id)
-                .Select(d => (int?)d.ShortageQty)
+                .Select(d => (decimal?)d.ShortageQty)
                 .FirstOrDefaultAsync(ct);
 
             if (shortageQty.HasValue)
             {
-                restoreQty = Math.Max(0, item.Qty - shortageQty.Value);
+                restoreQty = Math.Max(0m, item.Qty - shortageQty.Value);
             }
         }
 
-        if (restoreQty == 0)
+        if (restoreQty == 0m)
         {
             return;
         }

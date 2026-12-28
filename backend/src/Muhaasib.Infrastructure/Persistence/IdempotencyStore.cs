@@ -1,9 +1,11 @@
+using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Infrastructure.Observability;
+using Npgsql;
 
 namespace Muhaasib.Infrastructure.Persistence;
 
@@ -57,41 +59,52 @@ public class IdempotencyStore : IIdempotencyStore
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.UserId == userId && r.Endpoint == scope && r.Key == key, ct);
 
-        if (existing == null)
+        string? existingRequestHash = existing?.RequestHash;
+        string? existingResponseJson = existing?.ResponseBodyJson;
+
+        if (existing is null)
         {
-            return new IdempotencyBegin(IdempotencyOutcome.InProgress, null);
+            // Under RepeatableRead, a concurrent winner that committed after our snapshot started is invisible here.
+            // Re-check via a fresh short ReadCommitted connection so we replay cleanly instead of returning 409 InProgress.
+            var committed = await TryReadCommittedRecordAsync(tenantId, userId, scope, key, ct);
+            if (committed is null)
+            {
+                return new IdempotencyBegin(IdempotencyOutcome.InProgress, null);
+            }
+            existingRequestHash = committed.RequestHash;
+            existingResponseJson = committed.ResponseBodyJson;
         }
 
         var matchesAlternate = alternateRequestHashes is not null
-            && alternateRequestHashes.Any(h => string.Equals(existing.RequestHash, h, StringComparison.Ordinal));
+            && alternateRequestHashes.Any(h => string.Equals(existingRequestHash, h, StringComparison.Ordinal));
 
-        if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal) && !matchesAlternate)
+        if (!string.Equals(existingRequestHash, requestHash, StringComparison.Ordinal) && !matchesAlternate)
         {
             if (legacyRequestHash is null
-                || !string.Equals(existing.RequestHash, legacyRequestHash, StringComparison.Ordinal))
+                || !string.Equals(existingRequestHash, legacyRequestHash, StringComparison.Ordinal))
             {
                 return new IdempotencyBegin(IdempotencyOutcome.Mismatch, null);
             }
 
-            if (existing.ResponseBodyJson == null)
+            if (existingResponseJson == null)
             {
                 return IsPreUpgradeLegacyScope(scope)
                     ? new IdempotencyBegin(IdempotencyOutcome.InProgress, null)
                     : new IdempotencyBegin(IdempotencyOutcome.Mismatch, null);
             }
 
-            if (!await LegacyRecordMatchesBranchAsync(tenantId, scope, existing.ResponseBodyJson, currentBranchId, ct))
+            if (!await LegacyRecordMatchesBranchAsync(tenantId, scope, existingResponseJson, currentBranchId, ct))
             {
                 return new IdempotencyBegin(IdempotencyOutcome.Mismatch, null);
             }
         }
 
-        if (existing.ResponseBodyJson == null)
+        if (existingResponseJson == null)
         {
             return new IdempotencyBegin(IdempotencyOutcome.InProgress, null);
         }
 
-        return new IdempotencyBegin(IdempotencyOutcome.Replay, existing.ResponseBodyJson);
+        return new IdempotencyBegin(IdempotencyOutcome.Replay, existingResponseJson);
     }
 
     private static bool IsPreUpgradeLegacyScope(string scope) =>
@@ -234,21 +247,90 @@ public class IdempotencyStore : IIdempotencyStore
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.TenantId == tenantId && r.UserId == userId && r.Endpoint == scope && r.Key == key, ct);
 
+        string? existingRequestHash = existing?.RequestHash;
+        string? existingResponseJson = existing?.ResponseBodyJson;
+        string? existingOperationId = existing?.OperationId;
+
         if (existing is null)
         {
-            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null);
+            var committed = await TryReadCommittedRecordAsync(tenantId, userId, scope, key, ct);
+            if (committed is null)
+            {
+                return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null);
+            }
+            existingRequestHash = committed.RequestHash;
+            existingResponseJson = committed.ResponseBodyJson;
+            existingOperationId = committed.OperationId;
         }
 
-        if (string.Equals(existing.RequestHash, AbortedMarkerHash, StringComparison.Ordinal))
+        if (string.Equals(existingRequestHash, AbortedMarkerHash, StringComparison.Ordinal))
         {
-            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null, existing.OperationId);
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AbortedNotRecorded, null, existingOperationId);
         }
 
-        if (existing.ResponseBodyJson is null)
+        if (existingResponseJson is null)
         {
-            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null, existing.OperationId);
+            return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.InProgress, null, existingOperationId);
         }
 
-        return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AlreadyCommitted, existing.ResponseBodyJson, existing.OperationId);
+        return new PaymentReconcileFenceResult(PaymentReconcileFenceOutcome.AlreadyCommitted, existingResponseJson, existingOperationId);
+    }
+
+    private sealed record ReadCommittedIdempotencyRow(
+        string RequestHash,
+        string? ResponseBodyJson,
+        string? OperationId);
+
+    private async Task<ReadCommittedIdempotencyRow?> TryReadCommittedRecordAsync(
+        Guid tenantId,
+        Guid userId,
+        string scope,
+        string key,
+        CancellationToken ct)
+    {
+        var connectionString = _db.Database.GetConnectionString();
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            return null;
+        }
+
+        await using var conn = new NpgsqlConnection(connectionString);
+        await conn.OpenAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+
+        await using (var setTenant = new NpgsqlCommand("SELECT set_config('app.tenant_id', @tenantId, true)", conn, tx))
+        {
+            setTenant.Parameters.AddWithValue("tenantId", tenantId.ToString());
+            await setTenant.ExecuteNonQueryAsync(ct);
+        }
+
+        await using (var setReadOnly = new NpgsqlCommand("SET LOCAL transaction_read_only = on", conn, tx))
+        {
+            await setReadOnly.ExecuteNonQueryAsync(ct);
+        }
+
+        await using var cmd = new NpgsqlCommand(@"
+            SELECT request_hash, response_body::text, operation_id
+            FROM public.idempotency_keys
+            WHERE tenant_id = @tenantId AND user_id = @userId AND endpoint = @scope AND key = @key", conn, tx);
+        cmd.Parameters.AddWithValue("tenantId", tenantId);
+        cmd.Parameters.AddWithValue("userId", userId);
+        cmd.Parameters.AddWithValue("scope", scope);
+        cmd.Parameters.AddWithValue("key", key);
+
+        ReadCommittedIdempotencyRow? row = null;
+        await using (var reader = await cmd.ExecuteReaderAsync(ct))
+        {
+            if (await reader.ReadAsync(ct))
+            {
+                row = new ReadCommittedIdempotencyRow(
+                    reader.GetString(0),
+                    reader.IsDBNull(1) ? null : reader.GetString(1),
+                    reader.IsDBNull(2) ? null : reader.GetString(2));
+            }
+        }
+
+        await tx.CommitAsync(ct);
+        return row;
     }
 }

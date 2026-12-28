@@ -337,7 +337,8 @@ class AppUpdateManager private constructor(
                                 val hasVerifiedExisting = existingFile.isFile &&
                                     existingFile.length() == manifest.sizeBytes &&
                                     verifyFileSha256(existingFile, manifest.sha256) &&
-                                    installer.verifyPackageIdentity(existingFile, expectedPackageName)
+                                    installer.verifyPackageIdentity(existingFile, expectedPackageName) &&
+                                    installer.verifyPackageVersionGreaterThan(existingFile, currentVersionCode.toLong())
                                 preferences.clearDismissedIfOlderThan(manifest.versionCode)
                                 val dismissed = !force && preferences.dismissedVersionCode == manifest.versionCode
                                 if (hasVerifiedExisting) {
@@ -599,6 +600,10 @@ class AppUpdateManager private constructor(
                             finalFile.delete()
                             throw PackageMismatchException("Downloaded APK package ID does not match $expectedPackageName.")
                         }
+                        if (!installer.verifyPackageVersionGreaterThan(finalFile, currentVersionCode.toLong())) {
+                            finalFile.delete()
+                            throw PackageMismatchException("Downloaded APK version is not newer than the installed app.")
+                        }
                         succeeded = true
                         _state.update { current ->
                             current.copy(
@@ -687,6 +692,9 @@ class AppUpdateManager private constructor(
                 return@withContext AppUpdateErrorKind.CHECKSUM_MISMATCH
             }
             if (!installer.verifyPackageIdentity(apkFile, expectedPackageName)) {
+                return@withContext AppUpdateErrorKind.PACKAGE_MISMATCH
+            }
+            if (!installer.verifyPackageVersionGreaterThan(apkFile, currentVersionCode.toLong())) {
                 return@withContext AppUpdateErrorKind.PACKAGE_MISMATCH
             }
             null
@@ -921,7 +929,7 @@ class AppUpdateManager private constructor(
         }
 
         internal fun hexToBytes(hex: String): ByteArray {
-            val clean = hex.trim().lowercase()
+            val clean = hex.trim().lowercase(java.util.Locale.ROOT)
             require(clean.length == 64) { "Expected 64-character SHA-256 hex string." }
             val result = ByteArray(32)
             for (i in 0 until 32) {

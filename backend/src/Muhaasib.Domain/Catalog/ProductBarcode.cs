@@ -113,6 +113,42 @@ public class ProductBarcode
         };
     }
 
+    public static ProductBarcode Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid productId,
+        Guid productVariantId,
+        string barcode,
+        string barcodeType,
+        string format,
+        bool isPrimary,
+        Guid? createdByUserId,
+        DateTimeOffset createdAt,
+        string? normalizedBarcode = null)
+    {
+        var validBarcode = ValidateAndTrimBarcode(barcode);
+        var normalizedType = BarcodeTypes.Normalize(barcodeType);
+        var normalizedFormat = BarcodeFormats.Normalize(format);
+        var resolvedNormalized = string.IsNullOrWhiteSpace(normalizedBarcode)
+            ? Normalize(validBarcode)
+            : Normalize(normalizedBarcode);
+
+        return new ProductBarcode
+        {
+            Id = id,
+            TenantId = tenantId,
+            ProductId = productId,
+            ProductVariantId = productVariantId,
+            Barcode = validBarcode,
+            NormalizedBarcode = resolvedNormalized,
+            BarcodeType = normalizedType,
+            Format = normalizedFormat,
+            IsPrimary = isPrimary,
+            CreatedByUserId = createdByUserId,
+            CreatedAt = createdAt
+        };
+    }
+
     public void SetPrimary(bool isPrimary) => IsPrimary = isPrimary;
 
     public static string Normalize(string barcode) => (barcode ?? string.Empty).Trim().ToUpperInvariant();

@@ -45,15 +45,64 @@ public class CustomerAccountPaymentAndFifoTests
     [Theory]
     [InlineData("Credit")]
     [InlineData("credit")]
+    [InlineData("SavingsRedemption")]
+    [InlineData("savingsredemption")]
     [InlineData("UnknownMode")]
     [InlineData("")]
-    public void AccountPayment_Create_RejectsCreditOrUnknownPaymentMode(string invalidMode)
+    public void AccountPayment_Create_RejectsCreditSavingsRedemptionOrUnknownPaymentMode(string invalidMode)
     {
         var act = () => CustomerAccountPayment.Create(
             _tenantId, _customerId, _shopAId, 100m, invalidMode, _today, _userId, createdAt: _now);
 
         act.Should().Throw<DomainValidationException>()
             .Which.Code.Should().Be("invalid_payment_mode");
+    }
+
+    [Fact]
+    public void AccountPayment_Rehydrate_RejectsSavingsRedemption()
+    {
+        var act = () => CustomerAccountPayment.Rehydrate(
+            Guid.NewGuid(), _tenantId, _customerId, _shopAId, 100m,
+            PaymentMode.SavingsRedemption, _today, null, null, _userId, _now);
+
+        act.Should().Throw<DomainValidationException>()
+            .Which.Code.Should().Be("invalid_payment_mode");
+    }
+
+    [Fact]
+    public void FifoPlanner_UsesIstDefaultTimeZone_InsteadOfUtcDate()
+    {
+        // 2026-12-18 19:30 UTC is 2026-12-19 01:00 IST (same business day as 2026-12-19 06:00 IST).
+        // Earlier-created sale at 2026-12-19 00:30 IST (2026-12-18 19:00 UTC) must still allocate first;
+        // an invoice dated 2026-12-19 00:30 UTC (06:00 IST) is newer.
+        var earlierIst = new OpenInvoiceForAllocation(
+            Guid.Parse("00000000-0000-0000-0000-000000000010"), _shopAId,
+            new DateTimeOffset(2026, 12, 18, 19, 30, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 18, 19, 30, 0, TimeSpan.Zero), 200m);
+        var udhaariSameIstDayEarlierCreated = new OpenReceivableForAllocation(
+            Guid.Parse("00000000-0000-0000-0000-000000000011"), true, _shopAId,
+            new DateOnly(2026, 12, 19),
+            new DateTimeOffset(2026, 12, 18, 18, 30, 0, TimeSpan.Zero), 150m);
+        var payment = new OpenPaymentForAllocation(Guid.NewGuid(), _shopAId, new DateOnly(2026, 12, 19), _now, 150m);
+
+        var plan = CustomerPaymentFifoPlanner.PlanSinglePaymentForReceivables(
+            payment,
+            new[]
+            {
+                new OpenReceivableForAllocation(earlierIst.SaleId, false, _shopAId,
+                    DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(earlierIst.SaleDate, TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata")).DateTime),
+                    earlierIst.CreatedAt, earlierIst.RemainingBalance, earlierIst.SaleDate),
+                udhaariSameIstDayEarlierCreated
+            });
+
+        // Both have IST date 2026-12-19, so udhaari (created at 18:30Z) precedes sale (19:30Z).
+        plan.Should().ContainSingle().Which.CustomerUdhaariId.Should().Be(udhaariSameIstDayEarlierCreated.TargetId);
+
+        // And PlanSinglePayment executes cleanly with both default (IST) and explicit UTC timezone.
+        CustomerPaymentFifoPlanner.PlanSinglePayment(payment, new[] { earlierIst })
+            .Should().ContainSingle().Which.SaleId.Should().Be(earlierIst.SaleId);
+        CustomerPaymentFifoPlanner.PlanSinglePayment(payment, new[] { earlierIst }, TimeZoneInfo.Utc)
+            .Should().ContainSingle().Which.SaleId.Should().Be(earlierIst.SaleId);
     }
 
     [Theory]

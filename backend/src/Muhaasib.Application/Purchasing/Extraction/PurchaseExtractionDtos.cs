@@ -92,7 +92,7 @@ public sealed record ReviewedInvoiceLineInput(
     Guid? ProductVariantId = null,
     decimal LineDiscount = 0m,
     string? HsnCode = null,
-    decimal GstRate = 0m,
+    decimal? GstRate = null,
     bool IsTaxCreditable = true,
     IReadOnlyList<string>? Imeis = null,
     string? Unit = null,

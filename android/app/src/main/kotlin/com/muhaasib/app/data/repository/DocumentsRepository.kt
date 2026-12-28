@@ -41,9 +41,9 @@ object DocumentLimits {
         runCatching { UUID.fromString(raw.trim()) }.isSuccess
 
     fun inferMimeType(declaredMime: String?, fileName: String): String? {
-        val cleaned = declaredMime?.substringBefore(';')?.trim()?.lowercase()
+        val cleaned = declaredMime?.substringBefore(';')?.trim()?.lowercase(java.util.Locale.ROOT)
         if (cleaned in allowedMimeTypes) return cleaned
-        return when (fileName.substringAfterLast('.', "").lowercase()) {
+        return when (fileName.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)) {
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
             "webp" -> "image/webp"
@@ -52,7 +52,7 @@ object DocumentLimits {
         }
     }
 
-    fun matchesMagicBytes(bytes: ByteArray, contentType: String): Boolean = when (contentType.lowercase()) {
+    fun matchesMagicBytes(bytes: ByteArray, contentType: String): Boolean = when (contentType.lowercase(java.util.Locale.ROOT)) {
         "image/png" -> startsWith(bytes, PNG_SIG)
         "image/jpeg" -> startsWith(bytes, JPEG_SIG)
         "application/pdf" -> startsWith(bytes, PDF_SIG)
@@ -124,9 +124,9 @@ class DocumentsRepository @Inject constructor(
                         ApiError("empty_response", "Server returned an empty document."),
                     )
                 }
-                val headerSha = response.headers()["X-Content-SHA256"]?.trim()?.lowercase()
+                val headerSha = response.headers()["X-Content-SHA256"]?.trim()?.lowercase(java.util.Locale.ROOT)
                 val actualSha = DocumentLimits.computeSha256Hex(bytes)
-                val targetSha = expectedSha256?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: headerSha
+                val targetSha = expectedSha256?.trim()?.lowercase(java.util.Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: headerSha
                 if (!targetSha.isNullOrBlank() && actualSha != targetSha) {
                     return@withContext AppResult.Failure(
                         ApiError(
@@ -266,7 +266,7 @@ class DocumentsRepository @Inject constructor(
         }
     }
 
-    private fun extensionForMime(mimeType: String): String = when (mimeType.lowercase()) {
+    private fun extensionForMime(mimeType: String): String = when (mimeType.lowercase(java.util.Locale.ROOT)) {
         "image/jpeg" -> ".jpg"
         "image/png" -> ".png"
         "image/webp" -> ".webp"

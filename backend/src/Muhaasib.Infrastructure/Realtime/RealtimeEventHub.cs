@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Globalization;
 using System.Threading.Channels;
 using Muhaasib.Application.Abstractions;
@@ -16,6 +17,12 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
 {
     public const int DefaultBufferSize = 256;
     public const int DefaultSubscriberCapacity = 64;
+
+    private static readonly Meter RealtimeMeter = new("Muhaasib.Realtime", "1.0.0");
+    private static readonly Counter<long> DroppedEventsCounter = RealtimeMeter.CreateCounter<long>(
+        "realtime_subscriber_dropped_events_total",
+        "count",
+        "Total realtime refresh events dropped due to slow subscribers");
 
     private readonly int _bufferSize;
     private readonly int _subscriberCapacity;
@@ -51,7 +58,7 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
         {
             SingleReader = true,
             SingleWriter = false,
-            FullMode = BoundedChannelFullMode.Wait
+            FullMode = BoundedChannelFullMode.DropOldest
         });
 
         var entry = new SubscriberEntry(subscriberId, context, channel, linkedCts);
@@ -234,8 +241,9 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
     {
         lock (target.WriteLock)
         {
-            if (target.Overflowed)
+            if (target.Overflowed || target.Channel.Reader.Count >= _subscriberCapacity)
             {
+                DroppedEventsCounter.Add(1);
                 var resyncEvent = new RealtimeRefreshEvent(
                     EventId: refreshEvent.EventId,
                     Type: RealtimeEventTypes.Resync,
@@ -244,17 +252,13 @@ public sealed class RealtimeEventHub : IRealtimeEventPublisher, IRealtimeEventSt
                     SourceDeviceId: null,
                     OccurredAt: refreshEvent.OccurredAt,
                     ResyncRequired: true);
-                if (target.Channel.Writer.TryWrite(resyncEvent))
-                {
-                    target.Overflowed = false;
-                }
+                target.Overflowed = !target.Channel.Writer.TryWrite(resyncEvent);
                 return;
             }
 
             if (!target.Channel.Writer.TryWrite(refreshEvent))
             {
-                // Make room for a single resync marker so the slow subscriber always knows to re-fetch.
-                target.Channel.Reader.TryRead(out _);
+                DroppedEventsCounter.Add(1);
                 var resyncEvent = new RealtimeRefreshEvent(
                     EventId: refreshEvent.EventId,
                     Type: RealtimeEventTypes.Resync,

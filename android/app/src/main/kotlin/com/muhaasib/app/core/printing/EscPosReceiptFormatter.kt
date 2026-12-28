@@ -4,6 +4,8 @@ import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.nio.charset.StandardCharsets
+import java.text.BreakIterator
+import java.util.Locale
 
 data class PrintableReceiptLine(
     val name: String,
@@ -13,6 +15,7 @@ data class PrintableReceiptLine(
     val hsnCode: String? = null,
     val isGift: Boolean = false,
     val unitLabel: String? = null,
+    val discountAmount: BigDecimal = BigDecimal.ZERO,
 )
 
 data class PrintableReceiptPayment(
@@ -34,6 +37,9 @@ data class PrintableReceipt(
     val customerName: String = "Walk-in Customer",
     val lines: List<PrintableReceiptLine>,
     val invoiceDiscount: BigDecimal = BigDecimal.ZERO,
+    val cgstAmount: BigDecimal = BigDecimal.ZERO,
+    val sgstAmount: BigDecimal = BigDecimal.ZERO,
+    val igstAmount: BigDecimal = BigDecimal.ZERO,
     val grandTotal: BigDecimal,
     val amountPaid: BigDecimal,
     val balanceDue: BigDecimal,
@@ -69,10 +75,11 @@ object EscPosReceiptFormatter {
 
         fun center(text: String) {
             val clean = formatText(text)
-            if (clean.length >= width) {
-                sb.appendLine(clean.take(width))
+            val clusters = graphemeClusters(clean)
+            if (clusters.size >= width) {
+                sb.appendLine(clusters.take(width).joinToString(""))
             } else {
-                val pad = (width - clean.length) / 2
+                val pad = (width - clusters.size) / 2
                 sb.appendLine(" ".repeat(pad) + clean)
             }
         }
@@ -80,18 +87,17 @@ object EscPosReceiptFormatter {
         fun leftRight(left: String, right: String) {
             val l = formatText(left)
             val r = formatText(right)
-            if (l.length + r.length + 1 <= width) {
-                sb.appendLine(l + " ".repeat(width - l.length - r.length) + r)
-            } else if (r.length + 1 <= width - 6) {
-                val maxLeft = (width - r.length - 1).coerceAtLeast(4)
-                sb.appendLine(l.take(maxLeft) + " " + r)
+            val lClusters = graphemeClusters(l)
+            val rClusters = graphemeClusters(r)
+            if (lClusters.size + rClusters.size + 1 <= width) {
+                sb.appendLine(l + " ".repeat(width - lClusters.size - rClusters.size) + r)
+            } else if (rClusters.size + 1 <= width - 6) {
+                val maxLeft = (width - rClusters.size - 1).coerceAtLeast(4)
+                sb.appendLine(lClusters.take(maxLeft).joinToString("") + " " + r)
             } else {
-                sb.appendLine(l.take(width))
-                var idx = 0
-                while (idx < r.length) {
-                    val end = (idx + width - 2).coerceAtMost(r.length)
-                    sb.appendLine("  " + r.substring(idx, end))
-                    idx = end
+                sb.appendLine(lClusters.take(width).joinToString(""))
+                for (chunk in rClusters.chunked((width - 2).coerceAtLeast(1))) {
+                    sb.appendLine("  " + chunk.joinToString(""))
                 }
             }
         }
@@ -116,17 +122,31 @@ object EscPosReceiptFormatter {
         leftRight("Item", "Amt")
         for (line in receipt.lines) {
             val title = if (line.isGift) "${line.name} (GIFT)" else line.name
-            sb.appendLine(formatText(title).take(width))
+            sb.appendLine(takeGraphemes(formatText(title), width))
             val qtyText = line.qty.stripTrailingZeros().toPlainString() +
                 (line.unitLabel?.takeIf { it.isNotBlank() }?.let { " $it" } ?: "")
-            val qtyDetail = "$qtyText x ${formatAmount(line.unitPrice)}" +
+            val effectiveUnitPrice = if (line.isGift) BigDecimal.ZERO else line.unitPrice
+            val effectiveLineTotal = if (line.isGift) BigDecimal.ZERO else line.lineTotal
+            val qtyDetail = "$qtyText x ${formatAmount(effectiveUnitPrice)}" +
                 (line.hsnCode?.takeIf { it.isNotBlank() }?.let { " HSN:$it" } ?: "")
-            leftRight("  $qtyDetail", formatAmount(line.lineTotal))
+            leftRight("  $qtyDetail", formatAmount(effectiveLineTotal))
+            if (!line.isGift && line.discountAmount > BigDecimal.ZERO) {
+                leftRight("  Disc", "-${formatAmount(line.discountAmount)}")
+            }
         }
         sb.appendLine(sep)
 
         if (receipt.invoiceDiscount > BigDecimal.ZERO) {
             leftRight("Discount", "-${formatAmount(receipt.invoiceDiscount)}")
+        }
+        if (receipt.cgstAmount > BigDecimal.ZERO) {
+            leftRight("CGST (incl.)", formatAmount(receipt.cgstAmount))
+        }
+        if (receipt.sgstAmount > BigDecimal.ZERO) {
+            leftRight("SGST (incl.)", formatAmount(receipt.sgstAmount))
+        }
+        if (receipt.igstAmount > BigDecimal.ZERO) {
+            leftRight("IGST (incl.)", formatAmount(receipt.igstAmount))
         }
         leftRight("TOTAL (INR)", formatAmount(receipt.grandTotal))
         leftRight("Paid", formatAmount(receipt.amountPaid))
@@ -140,7 +160,7 @@ object EscPosReceiptFormatter {
                 val tag = if (p.pendingVerification) " [PENDING]" else ""
                 leftRight("${p.paymentMode}$tag", formatAmount(p.amount))
                 p.paymentReference?.takeIf { it.isNotBlank() }?.let {
-                    sb.appendLine(formatText("  Ref: $it").take(width))
+                    sb.appendLine(takeGraphemes(formatText("  Ref: $it"), width))
                 }
             }
         }
@@ -207,6 +227,27 @@ object EscPosReceiptFormatter {
     fun containsNonAscii(receipt: PrintableReceipt): Boolean {
         val raw = formatPlainText(receipt, charsPerLine = 48, asciiOnly = false)
         return raw.any { it.code > 0x7F && it != '₹' }
+    }
+
+    private fun graphemeClusters(text: String): List<String> {
+        if (text.isEmpty()) return emptyList()
+        val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+        iterator.setText(text)
+        val clusters = mutableListOf<String>()
+        var start = iterator.first()
+        var end = iterator.next()
+        while (end != BreakIterator.DONE) {
+            clusters.add(text.substring(start, end))
+            start = end
+            end = iterator.next()
+        }
+        return clusters
+    }
+
+    private fun takeGraphemes(text: String, maxCount: Int): String {
+        if (maxCount <= 0 || text.isEmpty()) return ""
+        val clusters = graphemeClusters(text)
+        return if (clusters.size <= maxCount) text else clusters.take(maxCount).joinToString("")
     }
 
     private fun formatAmount(amount: BigDecimal): String =

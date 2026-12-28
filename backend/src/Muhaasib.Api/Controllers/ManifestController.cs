@@ -16,7 +16,7 @@ public class ManifestController : ControllerBase
 
     [HttpGet("/api/tenant/manifest.webmanifest")]
     [AllowAnonymous]
-    [ResponseCache(Duration = 300, VaryByHeader = "Host")]
+    [ResponseCache(Duration = 300, VaryByHeader = "Host", VaryByQueryKeys = ["tenantId"])]
     public async Task<IActionResult> GetManifest(
         [FromQuery] Guid? tenantId,
         [FromServices] IAppDbContext db,

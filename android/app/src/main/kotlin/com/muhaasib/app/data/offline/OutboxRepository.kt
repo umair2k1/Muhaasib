@@ -42,8 +42,9 @@ import kotlinx.serialization.encodeToString
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -106,15 +107,89 @@ class OutboxRepository @Inject constructor(
             } else {
                 (payload.estimatedGrandTotal - payload.totalPaid).max(BigDecimal.ZERO)
             }
+            val hundred = BigDecimal(100)
+            val zero2 = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
             val receiptLines = payload.lines.map { line ->
-                val unitPrice = line.unitPrice ?: line.overridePricePerUnit ?: BigDecimal.ZERO
+                val rawUnitPrice = if (line.isGift) BigDecimal.ZERO else (line.unitPrice ?: line.overridePricePerUnit ?: BigDecimal.ZERO)
+                val unitPrice = rawUnitPrice.setScale(2, RoundingMode.HALF_UP)
+                val lineGross = if (line.isGift) zero2 else unitPrice.multiply(line.qty).setScale(2, RoundingMode.HALF_UP)
+                val lineDiscount = if (line.isGift) {
+                    zero2
+                } else {
+                    (
+                        line.lineDiscountAmount
+                            ?: line.discountAmount
+                            ?: line.discountPercent?.takeIf { it > BigDecimal.ZERO }?.let { pct ->
+                                lineGross.multiply(pct.min(hundred)).divide(hundred, 2, RoundingMode.HALF_UP)
+                            }
+                            ?: zero2
+                        ).max(BigDecimal.ZERO).min(lineGross).setScale(2, RoundingMode.HALF_UP)
+                }
+                val lineTotal = lineGross.subtract(lineDiscount).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
                 PrintableReceiptLine(
                     name = line.productName,
                     qty = line.qty,
                     unitPrice = unitPrice,
-                    lineTotal = unitPrice.multiply(line.qty),
+                    lineTotal = lineTotal,
+                    hsnCode = line.hsnCode,
                     isGift = line.isGift,
                     unitLabel = line.unit ?: line.unitOfMeasure,
+                    discountAmount = lineDiscount,
+                )
+            }
+            val subtotal = receiptLines.fold(BigDecimal.ZERO) { acc, l -> acc + l.lineTotal }
+                .setScale(2, RoundingMode.HALF_UP)
+            val effectiveInvoiceDiscount = when {
+                payload.invoiceDiscount > BigDecimal.ZERO -> payload.invoiceDiscount.min(subtotal).setScale(2, RoundingMode.HALF_UP)
+                payload.invoiceDiscountPercent != null && payload.invoiceDiscountPercent > BigDecimal.ZERO ->
+                    subtotal.multiply(payload.invoiceDiscountPercent.min(hundred))
+                        .divide(hundred, 2, RoundingMode.HALF_UP)
+                else -> zero2
+            }
+            val hasStoredTaxBreakdown = (payload.cgstAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO ||
+                (payload.sgstAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO ||
+                (payload.igstAmount ?: BigDecimal.ZERO) > BigDecimal.ZERO
+            val (cgstTotal, sgstTotal, igstTotal) = if (hasStoredTaxBreakdown) {
+                Triple(
+                    (payload.cgstAmount ?: zero2).setScale(2, RoundingMode.HALF_UP),
+                    (payload.sgstAmount ?: zero2).setScale(2, RoundingMode.HALF_UP),
+                    (payload.igstAmount ?: zero2).setScale(2, RoundingMode.HALF_UP),
+                )
+            } else {
+                var cgstAcc = zero2
+                var sgstAcc = zero2
+                var remainingDiscount = effectiveInvoiceDiscount
+                val lastPositiveIndex = receiptLines.indexOfLast { it.lineTotal > BigDecimal.ZERO }
+                payload.lines.forEachIndexed { idx, line ->
+                    val rLine = receiptLines[idx]
+                    val rate = line.gstRate ?: BigDecimal.ZERO
+                    if (line.isGift || rate <= BigDecimal.ZERO || rLine.lineTotal <= BigDecimal.ZERO) return@forEachIndexed
+                    val allocatedInvDisc = if (subtotal > BigDecimal.ZERO && effectiveInvoiceDiscount > BigDecimal.ZERO) {
+                        if (idx == lastPositiveIndex) {
+                            remainingDiscount.max(BigDecimal.ZERO).min(rLine.lineTotal)
+                        } else {
+                            effectiveInvoiceDiscount.multiply(rLine.lineTotal)
+                                .divide(subtotal, 2, RoundingMode.HALF_UP)
+                                .min(remainingDiscount)
+                                .min(rLine.lineTotal)
+                        }
+                    } else {
+                        zero2
+                    }
+                    remainingDiscount = remainingDiscount.subtract(allocatedInvDisc).max(BigDecimal.ZERO)
+                    val netLine = rLine.lineTotal.subtract(allocatedInvDisc).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                    val divisor = BigDecimal.ONE.add(rate.divide(hundred, 10, RoundingMode.HALF_UP))
+                    val taxable = netLine.divide(divisor, 2, RoundingMode.HALF_UP)
+                    val gst = netLine.subtract(taxable).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                    val cgst = gst.divide(BigDecimal(2), 2, RoundingMode.HALF_UP)
+                    val sgst = gst.subtract(cgst).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP)
+                    cgstAcc = cgstAcc.add(cgst)
+                    sgstAcc = sgstAcc.add(sgst)
+                }
+                Triple(
+                    cgstAcc.setScale(2, RoundingMode.HALF_UP),
+                    sgstAcc.setScale(2, RoundingMode.HALF_UP),
+                    zero2,
                 )
             }
             val isVerifiedOp = op.paymentVerificationStatus == PaymentVerificationStatuses.VERIFIED
@@ -127,18 +202,22 @@ class OutboxRepository @Inject constructor(
                 )
             }
             val dateText = Instant.ofEpochMilli(op.createdAtEpochMs)
-                .atZone(java.time.ZoneId.of("Asia/Kolkata"))
-                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                .atZone(INDIA_ZONE)
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.ROOT))
             PrintableReceipt(
                 shopName = branch?.name ?: "Muhaasib",
                 branchName = branch?.name ?: op.branchId.orEmpty(),
                 shopAddress = branch?.address,
                 shopPhone = branch?.phone,
+                shopGstin = payload.shopGstin,
                 invoiceNumber = invoiceNumber,
                 dateTimeText = dateText,
                 customerName = customerName,
                 lines = receiptLines,
-                invoiceDiscount = payload.invoiceDiscount,
+                invoiceDiscount = effectiveInvoiceDiscount,
+                cgstAmount = cgstTotal,
+                sgstAmount = sgstTotal,
+                igstAmount = igstTotal,
                 grandTotal = grandTotal,
                 amountPaid = amountPaid,
                 balanceDue = balanceDue,
@@ -288,7 +367,7 @@ class OutboxRepository @Inject constructor(
         val operationId = UUID.randomUUID().toString()
         val localSaleId = "$LOCAL_SALE_PREFIX$operationId"
         val branchCode = branchDao.getActiveBranches().firstOrNull { it.id == branchId }?.code
-            ?: branchId.take(4).uppercase()
+            ?: branchId.take(4).uppercase(Locale.ROOT)
         val deviceId = activeDeviceId(session.deviceId)
         val fyLabel = InvoiceNumberFormatter.financialYearLabel(now)
         val seriesKey = InvoiceNumberFormatter.seriesKeyFor(fyLabel)
@@ -463,7 +542,7 @@ class OutboxRepository @Inject constructor(
         val now = clock.nowEpochMs()
         val operationId = UUID.randomUUID().toString()
         val localCustomerId = "$LOCAL_CUSTOMER_PREFIX$operationId"
-        val deviceId = deviceIdentityProvider.deviceId()
+        val deviceId = activeDeviceId(session.deviceId)
         val activeOps = getActiveOps()
 
         val payload = OfflineCustomerCreatePayload(
@@ -570,10 +649,10 @@ class OutboxRepository @Inject constructor(
         }
 
         val operationId = UUID.randomUUID().toString()
-        val deviceId = deviceIdentityProvider.deviceId()
+        val deviceId = activeDeviceId(session.deviceId)
         val saleResolution = resolveLocalSaleDependency(saleId)
         val cachedSale = saleDao.getById(saleResolution.effectiveSaleId) ?: saleDao.getById(saleId)
-        val localRef = "PAY-${operationId.take(8).uppercase()}"
+        val localRef = "PAY-${operationId.take(8).uppercase(Locale.ROOT)}"
         val verificationStatus = if (isElectronicPaymentMode(paymentMode)) {
             PaymentVerificationStatuses.PENDING_VERIFICATION
         } else {
@@ -730,6 +809,14 @@ class OutboxRepository @Inject constructor(
             ?: return@withContext AppResult.Failure(
                 ApiError(code = "operation_not_found", message = "Queued operation not found."),
             )
+        if (op.status != OutboxStatuses.NEEDS_ATTENTION && op.status != OutboxStatuses.FAILED) {
+            return@withContext AppResult.Failure(
+                ApiError(
+                    code = "invalid_operation_state",
+                    message = "Only operations needing attention or failed can be retried (current status: ${op.status}).",
+                ),
+            )
+        }
         val now = clock.nowEpochMs()
         val updated = op.copy(
             status = OutboxStatuses.PENDING_SYNC,
@@ -997,7 +1084,13 @@ class OutboxRepository @Inject constructor(
         summary: String,
         saveWithOwnerReview: Boolean = false,
     ): OfflineEnqueueOutcome {
-        val totalValue = payload.purchaseRate.multiply(payload.qty.max(BigDecimal.ZERO))
+        val baseValue = payload.purchaseRate.multiply(payload.qty.max(BigDecimal.ZERO))
+        val totalValue = baseValue
+            .add(payload.freight ?: BigDecimal.ZERO)
+            .add(payload.nonCreditableTax ?: BigDecimal.ZERO)
+            .add(payload.otherAdjustments ?: BigDecimal.ZERO)
+            .subtract(payload.purchaseDiscount ?: BigDecimal.ZERO)
+            .max(BigDecimal.ZERO)
         val electronic = (payload.amountPaid ?: BigDecimal.ZERO) > BigDecimal.ZERO &&
             !payload.paymentMode.isNullOrBlank() &&
             isElectronicPaymentMode(payload.paymentMode)
@@ -1207,7 +1300,7 @@ class OutboxRepository @Inject constructor(
         }
 
         val operationId = UUID.randomUUID().toString()
-        val localRef = "OFF-${operationType.take(4).uppercase()}-${operationId.take(6).uppercase()}"
+        val localRef = "OFF-${operationType.take(4).uppercase(Locale.ROOT)}-${operationId.take(6).uppercase(Locale.ROOT)}"
         val outboxEntity = OutboxOperationEntity(
             operationId = operationId,
             operationType = operationType,
@@ -1215,7 +1308,7 @@ class OutboxRepository @Inject constructor(
             branchId = branchId,
             customerId = customerId,
             userId = session.userId,
-            deviceId = deviceIdentityProvider.deviceId(),
+            deviceId = activeDeviceId(session.deviceId),
             title = title,
             summary = summary,
             amount = amount,
@@ -1258,9 +1351,9 @@ class OutboxRepository @Inject constructor(
         sessionDeviceId?.takeIf { it.isNotBlank() } ?: deviceIdentityProvider.deviceId()
 
     private fun generateProvisionalInvoiceNumber(branchCode: String, deviceId: String, nowEpochMs: Long): String {
-        val cleanBranch = branchCode.filter { it.isLetterOrDigit() }.uppercase().ifEmpty { "BR" }.take(4)
-        val cleanDevice = deviceId.filter { it.isLetterOrDigit() }.uppercase().ifEmpty { "DEV" }.take(4)
-        val stamp = OFFLINE_INVOICE_TIME_FMT.format(Instant.ofEpochMilli(nowEpochMs).atOffset(ZoneOffset.UTC))
+        val cleanBranch = branchCode.filter { it.isLetterOrDigit() }.uppercase(Locale.ROOT).ifEmpty { "BR" }.take(4)
+        val cleanDevice = deviceId.filter { it.isLetterOrDigit() }.uppercase(Locale.ROOT).ifEmpty { "DEV" }.take(4)
+        val stamp = OFFLINE_INVOICE_TIME_FMT.format(Instant.ofEpochMilli(nowEpochMs).atZone(INDIA_ZONE))
         val seq = offlineInvoiceSeq.getAndIncrement() % 1000
         return "PROV-$cleanBranch-$cleanDevice-$stamp-${seq.toString().padStart(3, '0')}"
     }
@@ -1285,7 +1378,8 @@ class OutboxRepository @Inject constructor(
         const val APPROVAL_OFFLINE_QUEUE_LIMIT_BREACH = "OfflineQueueLimitBreach"
         const val APPROVAL_OFFLINE_DUPLICATE_SALE = "OfflineDuplicateSale"
 
-        private val OFFLINE_INVOICE_TIME_FMT = DateTimeFormatter.ofPattern("yyMMddHHmmss")
+        private val INDIA_ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
+        private val OFFLINE_INVOICE_TIME_FMT = DateTimeFormatter.ofPattern("yyMMddHHmmss", Locale.ROOT)
 
         fun limitScopeKey(branchId: String?): String =
             if (branchId.isNullOrBlank()) DEFAULT_LIMIT_SCOPE_KEY else "branch:$branchId"
@@ -1321,6 +1415,8 @@ class OutboxRepository @Inject constructor(
             mode.equals("UPI", ignoreCase = true) ||
                 mode.equals("Card", ignoreCase = true) ||
                 mode.equals("DebitCard", ignoreCase = true) ||
-                mode.equals("CreditCard", ignoreCase = true)
+                mode.equals("CreditCard", ignoreCase = true) ||
+                mode.equals("BankTransfer", ignoreCase = true) ||
+                mode.equals("Cheque", ignoreCase = true)
     }
 }

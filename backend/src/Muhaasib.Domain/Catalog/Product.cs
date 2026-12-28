@@ -103,7 +103,8 @@ public class Product
         decimal? savingsSpecialPrice = null,
         string? unitOfMeasure = null, bool allowDecimalQty = false,
         string? secondaryUnitOfMeasure = null, decimal? secondaryToBaseFactor = null,
-        decimal? mrp = null, decimal? exchangePrice = null)
+        decimal? mrp = null, decimal? exchangePrice = null,
+        Guid? categoryId = null)
     {
         ValidateOptionalPrice(mrp, "invalid_mrp", "MRP");
         ValidateOptionalPrice(exchangePrice, "invalid_exchange_price", "Exchange price");
@@ -112,6 +113,7 @@ public class Product
             Id = id,
             TenantId = tenantId,
             Name = name,
+            CategoryId = categoryId,
             Category = NormalizeOptionalCategory(category),
             SellPrice = sellPrice,
             Mrp = mrp,

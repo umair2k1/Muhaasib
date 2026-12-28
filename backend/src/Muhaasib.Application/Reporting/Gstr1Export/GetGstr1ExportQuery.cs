@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Identity;
 using Muhaasib.Domain.Sales;
 using Muhaasib.Domain.Tax;
 using Muhaasib.Domain.Tenancy;
@@ -71,6 +72,15 @@ public class GetGstr1ExportHandler : IRequestHandler<GetGstr1ExportQuery, Gstr1E
 
     public async Task<Gstr1ExportDto> Handle(GetGstr1ExportQuery request, CancellationToken ct)
     {
+        if (!_scope.IsAuthenticated)
+            throw new DomainException("unauthenticated", "Authentication is required.");
+
+        if (!await ReportAggregationHelpers.HasLiveOwnerOrPermissionAsync(
+                _db, _scope.TenantId, _scope.UserId, PermissionCatalog.ReportsProfitView, ct))
+        {
+            throw new DomainException("forbidden", "GSTR-1 export requires Owner access or reports:profit:view permission.");
+        }
+
         var tenant = await _db.Set<Tenant>()
             .Where(t => t.Id == _scope.TenantId)
             .Select(t => new { t.Timezone })

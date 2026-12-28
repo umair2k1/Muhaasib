@@ -57,6 +57,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +92,7 @@ import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.rememberActiveLocale
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +107,35 @@ private data class AttachmentTarget(
     val invoiceId: String? = null,
     val invoiceDraftKey: String? = null,
     val boxLabelLineId: String? = null,
+)
+
+private val AttachmentTargetSaver = listSaver<AttachmentTarget?, String?>(
+    save = { target ->
+        if (target == null) {
+            emptyList()
+        } else {
+            listOf(
+                target.purchaseId,
+                target.draftKey,
+                target.invoiceId,
+                target.invoiceDraftKey,
+                target.boxLabelLineId,
+            )
+        }
+    },
+    restore = { list ->
+        if (list.size < 5) {
+            null
+        } else {
+            AttachmentTarget(
+                purchaseId = list[0],
+                draftKey = list[1],
+                invoiceId = list[2],
+                invoiceDraftKey = list[3],
+                boxLabelLineId = list[4],
+            )
+        }
+    },
 )
 
 @Composable
@@ -211,26 +243,47 @@ fun SuppliersAndPurchasesScreen(
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
 
-    var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
-    var pendingAttachmentTarget by remember { mutableStateOf<AttachmentTarget?>(null) }
+    var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingAttachmentTarget by rememberSaveable(stateSaver = AttachmentTargetSaver) {
+        mutableStateOf<AttachmentTarget?>(null)
+    }
 
     val boxLabelOcrFailedMsg = stringResource(R.string.suppliers_box_label_ocr_failed)
+    val ocrDisabledMsg = stringResource(R.string.ocr_disabled_message)
+    val fileReadOrTooLargeMsg = stringResource(R.string.ocr_file_read_or_too_large)
     val handlePickedBytes: (AttachmentTarget?, String, String, ByteArray) -> Unit = { target, name, mime, bytes ->
         when {
             target == null -> Unit
             target.boxLabelLineId != null -> {
                 scope.launch {
+                    val ocrEnabled = withContext(Dispatchers.IO) {
+                        com.muhaasib.app.ocr.OcrPreferences(context.applicationContext)
+                            .load()
+                            .enableInvoiceOcr
+                    }
+                    if (!ocrEnabled) {
+                        onReportAttachmentError(ApiError("ocr_disabled", ocrDisabledMsg))
+                        return@launch
+                    }
                     val ocrResult = withContext(Dispatchers.IO) {
-                        runCatching {
+                        try {
                             val bridge = com.muhaasib.app.ocr.InvoiceOcrEngineProvider.create(context)
                             if (!bridge.isModulePresent) error(boxLabelOcrFailedMsg)
                             val raw = bridge.extractInvoice(bytes, mime, emptyList()).rawOcrText
-                            com.muhaasib.app.ocr.BoxLabelParser.parse(raw)
+                            Result.success(com.muhaasib.app.ocr.BoxLabelParser.parse(raw))
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (err: Throwable) {
+                            Result.failure(err)
                         }
                     }
                     ocrResult.fold(
                         onSuccess = { extract ->
-                            if (extract.suggestedName == null && extract.suggestedMrp == null && extract.suggestedHsnCode == null) {
+                            if (extract.suggestedName == null &&
+                                extract.suggestedMrp == null &&
+                                extract.suggestedHsnCode == null &&
+                                extract.suggestedGstRate == null
+                            ) {
                                 onReportAttachmentError(ApiError("box_label_empty", boxLabelOcrFailedMsg))
                             } else {
                                 onApplyBoxLabelOcr(target.boxLabelLineId, extract)
@@ -300,14 +353,27 @@ fun SuppliersAndPurchasesScreen(
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
-        val file = pendingCaptureFile
+        val file = pendingCapturePath?.let(::File)
         val capturedTarget = pendingAttachmentTarget
-        pendingCaptureFile = null
+        pendingCapturePath = null
         pendingAttachmentTarget = null
         if (saved && file != null && file.exists()) {
             scope.launch {
                 val bytesResult = withContext(Dispatchers.IO) {
-                    runCatching { file.readBytes() }.also { file.delete() }
+                    try {
+                        val size = file.length()
+                        if (size <= 0L || size > ExpenseAttachmentValidator.MAX_SIZE_BYTES) {
+                            Result.failure(IllegalStateException(fileReadOrTooLargeMsg))
+                        } else {
+                            Result.success(file.readBytes())
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (err: Throwable) {
+                        Result.failure(err)
+                    } finally {
+                        file.delete()
+                    }
                 }
                 bytesResult.fold(
                     onSuccess = { bytes ->
@@ -315,7 +381,7 @@ fun SuppliersAndPurchasesScreen(
                     },
                     onFailure = { err ->
                         onReportAttachmentError(
-                            ApiError("attachment_read_failed", err.message ?: "Unable to read captured photo."),
+                            ApiError("attachment_read_failed", err.message ?: fileReadOrTooLargeMsg),
                         )
                     },
                 )
@@ -327,15 +393,17 @@ fun SuppliersAndPurchasesScreen(
 
     val launchCameraCapture: (AttachmentTarget) -> Unit = { target ->
         pendingAttachmentTarget = target
+        var createdFile: File? = null
         runCatching {
             val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
             val file = File(dir, "invoice-${UUID.randomUUID()}.jpg")
-            pendingCaptureFile = file
+            createdFile = file
+            pendingCapturePath = file.absolutePath
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             cameraLauncher.launch(uri)
         }.onFailure { err ->
-            pendingCaptureFile?.delete()
-            pendingCaptureFile = null
+            createdFile?.delete()
+            pendingCapturePath = null
             pendingAttachmentTarget = null
             onReportAttachmentError(
                 ApiError("camera_unavailable", err.message ?: "Camera is unavailable on this device."),
@@ -1025,7 +1093,7 @@ internal fun readAttachmentUri(context: Context, uri: Uri): Result<Triple<String
             }
         }
     }
-    val mimeType = resolver.getType(uri)?.trim()?.lowercase()
+    val mimeType = resolver.getType(uri)?.trim()?.lowercase(Locale.ROOT)
         ?: ExpenseAttachmentValidator.inferContentTypeFromName(fileName)
         ?: "application/octet-stream"
     val maxBytes = ExpenseAttachmentValidator.MAX_SIZE_BYTES + 1L

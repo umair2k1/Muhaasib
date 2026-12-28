@@ -166,6 +166,7 @@ public class BranchTransferTests : IAsyncLifetime
             "DELETE FROM inventory_transfer_discrepancies WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_transfer_receipts WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_transfers WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_cost_pools WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_imeis WHERE tenant_id = @tId; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @tId; " +

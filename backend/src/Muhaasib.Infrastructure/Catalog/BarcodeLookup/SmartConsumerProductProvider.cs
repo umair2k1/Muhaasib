@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -37,14 +38,14 @@ public sealed class SmartConsumerProductProvider : IBarcodeLookupProvider
     public bool IsEnabled => _options.AllowSmartConsumerFeatureFlag;
     public bool RequiresTenantOptIn => true;
 
-    public async Task<ExternalBarcodeHit?> LookupAsync(string normalizedBarcode, CancellationToken ct)
+    public async Task<ExternalBarcodeLookupResult> LookupAsync(string normalizedBarcode, CancellationToken ct)
     {
-        if (!IsEnabled) return null;
+        if (!IsEnabled) return ExternalBarcodeLookupResult.NotFound();
 
         var digits = (normalizedBarcode ?? string.Empty).Trim();
         if (!InternalBarcodeGenerator.IsValidEan13(digits))
         {
-            return null;
+            return ExternalBarcodeLookupResult.NotFound();
         }
 
         var gtin14 = string.Concat("0", digits);
@@ -57,15 +58,22 @@ public sealed class SmartConsumerProductProvider : IBarcodeLookupProvider
             req.Headers.TryAddWithoutValidation("Accept", "application/json, */*");
 
             using var resp = await _http.SendAsync(req, ct);
+            if (resp.StatusCode == HttpStatusCode.NotFound)
+            {
+                return ExternalBarcodeLookupResult.NotFound();
+            }
             if (!resp.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Smart Consumer lookup returned HTTP {StatusCode}", (int)resp.StatusCode);
-                return null;
+                return ExternalBarcodeLookupResult.TransientFailure();
             }
 
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
-            return ParseResponse(doc.RootElement, gtin14, _logger);
+            var hit = ParseResponse(doc.RootElement, gtin14, _logger);
+            return hit is not null
+                ? ExternalBarcodeLookupResult.Found(hit)
+                : ExternalBarcodeLookupResult.NotFound();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -74,7 +82,7 @@ public sealed class SmartConsumerProductProvider : IBarcodeLookupProvider
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Smart Consumer barcode lookup failed");
-            return null;
+            return ExternalBarcodeLookupResult.TransientFailure();
         }
     }
 

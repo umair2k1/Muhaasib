@@ -90,6 +90,7 @@ public class ReconciliationJobTests : IAsyncLifetime
             "DELETE FROM sale_items WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM sales WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM customers WHERE tenant_id = @t1 OR tenant_id = @t2; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM inventory_movements WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @t1 OR tenant_id = @t2; " +
             "DELETE FROM products WHERE tenant_id = @t1 OR tenant_id = @t2; " +

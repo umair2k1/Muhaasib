@@ -46,6 +46,25 @@ public class ProductCategory
         };
     }
 
+    public static ProductCategory Rehydrate(
+        Guid id,
+        Guid tenantId,
+        string name,
+        string? description,
+        bool isActive,
+        DateTimeOffset createdAt)
+    {
+        return new ProductCategory
+        {
+            Id = id,
+            TenantId = tenantId,
+            Name = ValidateName(name),
+            Description = NormalizeDescription(description),
+            IsActive = isActive,
+            CreatedAt = createdAt
+        };
+    }
+
     public void Rename(string name) => Name = ValidateName(name);
 
     public void UpdateDescription(string? description) => Description = NormalizeDescription(description);

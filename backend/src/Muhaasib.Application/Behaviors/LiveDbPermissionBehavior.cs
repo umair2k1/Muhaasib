@@ -34,7 +34,17 @@ public class LiveDbPermissionBehavior<TRequest, TResponse> : IPipelineBehavior<T
         if (!_scope.IsAuthenticated)
             throw new DomainException("unauthenticated", "Authentication is required.");
 
-        // NO CACHE. Direct DB query, every time, inside the ambient transaction.
+        // INonTransactionalRequest skips TransactionBehavior, so open a short read-only transaction
+        // when querying RLS-protected tables without an ambient transaction.
+        await using var ownTx = _scope.HasTenantContext && _db.Database.CurrentTransaction is null
+            ? await _db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        if (ownTx is not null)
+        {
+            await _db.ExecuteRawSqlAsync("SET LOCAL transaction_read_only = on", Array.Empty<object>(), cancellationToken);
+        }
+
+        // NO CACHE. Direct DB query, every time, inside the ambient (or short read-only) transaction.
         var assignedRoles = await (
             from a in _db.Set<UserRoleAssignment>().IgnoreQueryFilters()
             join r in _db.Set<Role>().IgnoreQueryFilters() on a.RoleId equals r.Id
@@ -77,6 +87,12 @@ public class LiveDbPermissionBehavior<TRequest, TResponse> : IPipelineBehavior<T
 
         if (!stillActive)
             throw new DomainException("forbidden", "Account is no longer active.");
+
+        if (ownTx is not null)
+        {
+            await ownTx.CommitAsync(cancellationToken);
+            await ownTx.DisposeAsync();
+        }
 
         return await next();
     }

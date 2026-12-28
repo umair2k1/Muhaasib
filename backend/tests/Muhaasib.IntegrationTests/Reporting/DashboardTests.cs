@@ -85,6 +85,7 @@ public class DashboardTests : IAsyncLifetime
         var role = Role.Create(_tenantId, "Admin");
         typeof(Role).GetProperty(nameof(Role.Id))!.SetValue(role, _roleId);
         db.Roles.Add(role);
+        db.RolePermissions.Add(RolePermission.Create(_roleId, PermissionCatalog.ReportsProfitView));
 
         var userRole = UserRoleAssignment.Create(_userId, _roleId, _branchId);
         db.UserRoleAssignments.Add(userRole);
@@ -269,6 +270,7 @@ public class DashboardTests : IAsyncLifetime
             "DELETE FROM sale_items WHERE tenant_id = @tId; " +
             "DELETE FROM sales WHERE tenant_id = @tId; " +
             "DELETE FROM expenses WHERE tenant_id = @tId; " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM user_role_assignments WHERE user_id = @uId; " +

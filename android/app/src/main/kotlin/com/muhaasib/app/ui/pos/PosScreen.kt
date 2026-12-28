@@ -76,6 +76,8 @@ import androidx.compose.ui.unit.dp
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.PosBarcodeLookupDto
 import com.muhaasib.app.api.generated.models.PosSearchResultDto
+import com.muhaasib.app.core.network.ClockProvider
+import com.muhaasib.app.core.network.SystemClockProvider
 import com.muhaasib.app.core.printing.PrintableReceipt
 import com.muhaasib.app.core.uom.QuantityUtils
 import com.muhaasib.app.data.local.CustomerCacheEntity
@@ -96,8 +98,10 @@ import com.muhaasib.app.ui.theme.MuhaasibMotion
 import com.muhaasib.app.ui.theme.MuhaasibShapeTokens
 import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
-import java.time.LocalDate
+import java.time.Instant
 import java.time.ZoneId
+
+private val DefaultPosClock: ClockProvider = SystemClockProvider()
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,6 +135,7 @@ fun PosScreen(
     onBarcodeScanned: (String) -> Unit = {},
     onSelectBarcodeMatch: (PosBarcodeLookupDto) -> Unit = {},
     onDismissBarcodeMatches: () -> Unit = {},
+    clock: ClockProvider = DefaultPosClock,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -660,7 +665,9 @@ fun PosScreen(
                                     tone = StatusTone.WARNING,
                                     showDot = true,
                                 )
-                                val today = LocalDate.now(ZoneId.of("Asia/Kolkata"))
+                                val today = Instant.ofEpochMilli(clock.nowEpochMs())
+                                    .atZone(ZoneId.of("Asia/Kolkata"))
+                                    .toLocalDate()
                                 val quickOffsets = listOf(
                                     "" to stringResource(R.string.pos_due_date_none),
                                     today.plusDays(7).toString() to stringResource(R.string.pos_due_date_7d),

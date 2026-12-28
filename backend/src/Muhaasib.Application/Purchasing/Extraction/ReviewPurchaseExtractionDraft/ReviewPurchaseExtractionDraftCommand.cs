@@ -95,6 +95,7 @@ public sealed class ReviewPurchaseExtractionDraftValidator : AbstractValidator<R
                 .WithErrorCode("invalid_line_discount");
             line.RuleFor(l => l.GstRate)
                 .InclusiveBetween(0m, 100m)
+                .When(l => l.GstRate.HasValue)
                 .WithErrorCode("invalid_gst_rate");
         });
     }
@@ -214,8 +215,8 @@ public sealed class ReviewPurchaseExtractionDraftHandler
             QuantityConversionResult converted;
             Guid specProductId;
             Guid? specVariantId;
-            decimal specGstRate = line.GstRate;
             string? specHsn = line.HsnCode;
+            decimal specGstRate = line.GstRate ?? 0m;
 
             if (line.NewProduct is not null)
             {
@@ -231,7 +232,7 @@ public sealed class ReviewPurchaseExtractionDraftHandler
                     fieldName: $"Line {i + 1} quantity");
                 specProductId = Guid.NewGuid(); // Transient placeholder for preview allocation only; real Product.Id is created atomically on confirm.
                 specVariantId = null;
-                specGstRate = line.GstRate > 0m ? line.GstRate : np.GstRate;
+                specGstRate = line.GstRate ?? np.GstRate;
                 specHsn = !string.IsNullOrWhiteSpace(line.HsnCode) ? line.HsnCode : np.HsnCode;
             }
             else

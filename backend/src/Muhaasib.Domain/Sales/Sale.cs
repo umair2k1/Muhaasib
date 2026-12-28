@@ -75,6 +75,11 @@ public class Sale
         decimal totalIgst = 0m,
         string? placeOfSupplyStateCode = null)
     {
+        if (totalTaxable < 0m || totalCgst < 0m || totalSgst < 0m || totalIgst < 0m || grandTotal < 0m || discount < 0m || amountPaid < 0m)
+        {
+            throw new DomainValidationException("invalid_sale_amount", "Sale monetary amounts cannot be negative.");
+        }
+
         if (amountPaid > grandTotal)
         {
             throw new DomainValidationException("payment_exceeds_balance", "Initial amount paid cannot exceed grand total.");
@@ -422,6 +427,11 @@ public class Sale
 
     public void ApplyPayment(decimal amount)
     {
+        if (Status != SaleStatus.Active)
+        {
+            throw new DomainValidationException("sale_not_active", $"Cannot apply payment to sale with status '{Status}'.");
+        }
+
         if (amount <= 0)
         {
             throw new DomainValidationException("invalid_payment_amount", "Payment amount must be greater than zero.");
@@ -438,6 +448,11 @@ public class Sale
 
     public void ApplyExchangeCredit(decimal amount)
     {
+        if (Status != SaleStatus.Active)
+        {
+            throw new DomainValidationException("sale_not_active", $"Cannot apply exchange credit to sale with status '{Status}'.");
+        }
+
         if (amount < 0)
         {
             throw new DomainValidationException("invalid_exchange_credit", "Exchange credit applied cannot be negative.");

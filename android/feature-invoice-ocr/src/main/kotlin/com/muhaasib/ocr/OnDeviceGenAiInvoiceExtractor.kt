@@ -7,6 +7,7 @@ import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.ImagePart
 import com.google.mlkit.genai.prompt.TextPart
 import com.google.mlkit.genai.prompt.generateContentRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 
 /**
  * Stage 2 strictly on-device NPU fallback backed by Gemini Nano via Android AICore
@@ -58,6 +60,8 @@ object OnDeviceGenAiInvoiceExtractor {
                     message = "AICore / Gemini Nano unavailable on this device • ${ramStatus.totalRamGbDisplay} RAM.",
                 )
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             ramStatus.copy(
                 eligible = false,
@@ -108,12 +112,14 @@ object OnDeviceGenAiInvoiceExtractor {
             val parsed = parseAiJson(responseText)
                 ?: return null to "On-device AI returned unreadable JSON."
 
+            val isInterState = InvoiceTemplates.detectInterStateFromText(rawOcrText)
             val verification = InvoiceMathVerifier.verify(
                 lines = parsed.lines,
                 freight = parsed.freight,
                 purchaseDiscount = parsed.purchaseDiscount,
                 otherAdjustments = parsed.otherAdjustments,
                 printedBillTotal = parsed.printedBillTotal,
+                isInterState = isInterState,
             )
             parsed.copy(
                 templateId = "on_device_ai_npu",
@@ -126,6 +132,8 @@ object OnDeviceGenAiInvoiceExtractor {
                     "Extracted on-device via Gemini Nano (NPU); verify math manually."
                 },
             ) to null
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (t: Throwable) {
             null to "On-device AI fallback failed (${t.javaClass.simpleName})."
         } finally {
@@ -146,7 +154,7 @@ object OnDeviceGenAiInvoiceExtractor {
         val supplierInvoiceNo = root.stringOrNull("supplierInvoiceNo")
         val purchaseDateIso = root.stringOrNull("purchaseDateIso")
             ?.let { InvoiceTemplates.extractDateIso(it) ?: it.takeIf { s -> s.matches(Regex("""20\d{2}-\d{2}-\d{2}""")) } }
-        val classification = root.stringOrNull("documentClassification")?.uppercase()
+        val classification = root.stringOrNull("documentClassification")?.uppercase(Locale.ROOT)
             ?.takeIf { it in setOf("INVOICED", "UNBILLED", "NO_FORMAL_INVOICE") }
             ?: if (!supplierInvoiceNo.isNullOrBlank()) "INVOICED" else "UNBILLED"
         val freight = root.decimalOrNull("freight")?.let(InvoiceMathVerifier::round2)
@@ -159,13 +167,14 @@ object OnDeviceGenAiInvoiceExtractor {
             val obj = elem as? JsonObject ?: return@mapIndexedNotNull null
             val desc = obj.stringOrNull("rawDescription")?.trim()?.takeIf { it.length >= 2 }
                 ?: return@mapIndexedNotNull null
-            val qty = obj.decimalOrNull("qty")?.takeIf { it > BigDecimal.ZERO } ?: return@mapIndexedNotNull null
+            val qty = obj.decimalUpToScaleOrNull("qty", maxScale = 3)?.takeIf { it > BigDecimal.ZERO }
+                ?: return@mapIndexedNotNull null
             val rate = obj.decimalOrNull("purchaseRate")?.takeIf { it >= BigDecimal.ZERO } ?: return@mapIndexedNotNull null
             val disc = obj.decimalOrNull("lineDiscount")?.max(BigDecimal.ZERO) ?: BigDecimal.ZERO
             val gst = obj.decimalOrNull("gstRate")?.coerceIn(BigDecimal.ZERO, BigDecimal("100")) ?: BigDecimal.ZERO
             val mrp = obj.decimalOrNull("mrp")?.takeIf { it > BigDecimal.ZERO }
             val lineTotal = obj.decimalOrNull("lineTotal")
-            val isCreditable = classification != "UNBILLED" && gst > BigDecimal.ZERO
+            val isCreditable = classification == "INVOICED" && gst > BigDecimal.ZERO
 
             ExtractedInvoiceLine(
                 lineNumber = idx + 1,
@@ -176,7 +185,7 @@ object OnDeviceGenAiInvoiceExtractor {
                 hsnCode = obj.stringOrNull("hsnCode"),
                 gstRate = InvoiceMathVerifier.round2(gst),
                 lineTotal = lineTotal?.let(InvoiceMathVerifier::round2),
-                unit = obj.stringOrNull("unit")?.lowercase(),
+                unit = obj.stringOrNull("unit")?.lowercase(Locale.ROOT),
                 mrp = mrp?.let(InvoiceMathVerifier::round2),
                 isTaxCreditable = isCreditable,
             )
@@ -242,6 +251,14 @@ object OnDeviceGenAiInvoiceExtractor {
     private fun JsonObject.decimalOrNull(key: String): BigDecimal? {
         val raw = stringOrNull(key)?.replace(",", "")?.replace("₹", "")?.trim() ?: return null
         return runCatching { BigDecimal(raw).setScale(2, RoundingMode.HALF_UP) }.getOrNull()
+    }
+
+    private fun JsonObject.decimalUpToScaleOrNull(key: String, maxScale: Int): BigDecimal? {
+        val raw = stringOrNull(key)?.replace(",", "")?.replace("₹", "")?.trim() ?: return null
+        return runCatching {
+            val parsed = BigDecimal(raw)
+            if (parsed.scale() > maxScale) parsed.setScale(maxScale, RoundingMode.HALF_UP) else parsed
+        }.getOrNull()
     }
 
     private fun BigDecimal.coerceIn(min: BigDecimal, max: BigDecimal): BigDecimal =

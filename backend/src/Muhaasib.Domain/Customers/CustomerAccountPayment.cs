@@ -146,6 +146,8 @@ public class CustomerAccountPayment
         var normalized = Sales.PaymentMode.Normalize(trimmed);
         if (string.Equals(normalized, Sales.PaymentMode.Credit, StringComparison.OrdinalIgnoreCase))
             throw new DomainValidationException("invalid_payment_mode", "Credit mode cannot be used to record a customer payment.");
+        if (string.Equals(normalized, Sales.PaymentMode.SavingsRedemption, StringComparison.OrdinalIgnoreCase))
+            throw new DomainValidationException("invalid_payment_mode", "SavingsRedemption mode cannot be used to record a customer account payment.");
 
         return normalized;
     }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -26,32 +27,37 @@ public abstract class OpenFactsBarcodeProviderBase : IBarcodeLookupProvider
     protected abstract string BaseUrl { get; }
     public bool IsEnabled => _options.EnableOpenFactsProviders;
 
-    public async Task<ExternalBarcodeHit?> LookupAsync(string normalizedBarcode, CancellationToken ct)
+    public async Task<ExternalBarcodeLookupResult> LookupAsync(string normalizedBarcode, CancellationToken ct)
     {
-        if (!IsEnabled) return null;
+        if (!IsEnabled) return ExternalBarcodeLookupResult.NotFound();
         try
         {
             var url = $"{BaseUrl}/api/v2/product/{Uri.EscapeDataString(normalizedBarcode)}.json?fields=product_name,product_name_en,brands,categories,quantity";
             using var resp = await _http.GetAsync(url, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (resp.StatusCode == HttpStatusCode.NotFound) return ExternalBarcodeLookupResult.NotFound();
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("External barcode lookup provider {Provider} returned HTTP {StatusCode}", ProviderName, (int)resp.StatusCode);
+                return ExternalBarcodeLookupResult.TransientFailure();
+            }
 
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
             var root = doc.RootElement;
             if (root.TryGetProperty("status", out var statusProp) && statusProp.ValueKind == JsonValueKind.Number && statusProp.GetInt32() == 0)
-                return null;
+                return ExternalBarcodeLookupResult.NotFound();
             if (!root.TryGetProperty("product", out var prod) || prod.ValueKind != JsonValueKind.Object)
-                return null;
+                return ExternalBarcodeLookupResult.NotFound();
 
             var name = ReadString(prod, "product_name") ?? ReadString(prod, "product_name_en");
-            if (string.IsNullOrWhiteSpace(name)) return null;
+            if (string.IsNullOrWhiteSpace(name)) return ExternalBarcodeLookupResult.NotFound();
 
-            return new ExternalBarcodeHit(
+            return ExternalBarcodeLookupResult.Found(new ExternalBarcodeHit(
                 SourceProvider: ProviderName,
                 ProductName: name,
                 Brand: ReadString(prod, "brands"),
                 CategoryHint: ReadString(prod, "categories"),
-                QuantityLabel: ReadString(prod, "quantity"));
+                QuantityLabel: ReadString(prod, "quantity")));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -60,7 +66,7 @@ public abstract class OpenFactsBarcodeProviderBase : IBarcodeLookupProvider
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "External barcode lookup failed for provider {Provider}", ProviderName);
-            return null;
+            return ExternalBarcodeLookupResult.TransientFailure();
         }
     }
 
@@ -120,9 +126,9 @@ public sealed class UpcItemDbProvider : IBarcodeLookupProvider
     public int Priority => 40;
     public bool IsEnabled => _options.EnableUpcItemDbTrial || !string.IsNullOrWhiteSpace(_options.UpcItemDbUserKey);
 
-    public async Task<ExternalBarcodeHit?> LookupAsync(string normalizedBarcode, CancellationToken ct)
+    public async Task<ExternalBarcodeLookupResult> LookupAsync(string normalizedBarcode, CancellationToken ct)
     {
-        if (!IsEnabled) return null;
+        if (!IsEnabled) return ExternalBarcodeLookupResult.NotFound();
         try
         {
             var hasKey = !string.IsNullOrWhiteSpace(_options.UpcItemDbUserKey);
@@ -139,7 +145,13 @@ public sealed class UpcItemDbProvider : IBarcodeLookupProvider
             }
 
             using var resp = await _http.SendAsync(req, ct);
-            if (!resp.IsSuccessStatusCode) return null;
+            if (resp.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest)
+                return ExternalBarcodeLookupResult.NotFound();
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("External barcode lookup provider {Provider} returned HTTP {StatusCode}", ProviderName, (int)resp.StatusCode);
+                return ExternalBarcodeLookupResult.TransientFailure();
+            }
 
             await using var stream = await resp.Content.ReadAsStreamAsync(ct);
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct);
@@ -147,16 +159,16 @@ public sealed class UpcItemDbProvider : IBarcodeLookupProvider
                 || items.ValueKind != JsonValueKind.Array
                 || items.GetArrayLength() == 0)
             {
-                return null;
+                return ExternalBarcodeLookupResult.NotFound();
             }
 
             var first = items[0];
             var title = first.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()?.Trim() : null;
-            if (string.IsNullOrWhiteSpace(title)) return null;
+            if (string.IsNullOrWhiteSpace(title)) return ExternalBarcodeLookupResult.NotFound();
 
             var brand = first.TryGetProperty("brand", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString()?.Trim() : null;
             var category = first.TryGetProperty("category", out var c) && c.ValueKind == JsonValueKind.String ? c.GetString()?.Trim() : null;
-            return new ExternalBarcodeHit(ProviderName, title, brand, category);
+            return ExternalBarcodeLookupResult.Found(new ExternalBarcodeHit(ProviderName, title, brand, category));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -165,7 +177,7 @@ public sealed class UpcItemDbProvider : IBarcodeLookupProvider
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "External barcode lookup failed for provider {Provider}", ProviderName);
-            return null;
+            return ExternalBarcodeLookupResult.TransientFailure();
         }
     }
 }

@@ -40,7 +40,7 @@ public static class HangfireSetup
         {
             RecurringJob.AddOrUpdate<ReconciliationJob>(
                 "nightly-reconciliation",
-                job => job.RunAsync(Guid.NewGuid().ToString("D"), CancellationToken.None),
+                job => job.RunAsync(null, CancellationToken.None),
                 Cron.Daily);
 
             RecurringJob.AddOrUpdate<IdempotencyKeyPurgeJob>(
@@ -50,17 +50,17 @@ public static class HangfireSetup
 
             RecurringJob.AddOrUpdate<ScheduledBackupJob>(
                 "daily-encrypted-backup",
-                job => job.RunDailyAsync(Guid.NewGuid().ToString("D"), CancellationToken.None),
+                job => job.RunDailyAsync(null, CancellationToken.None),
                 Cron.Daily(2, 0));
 
             RecurringJob.AddOrUpdate<ScheduledBackupJob>(
                 "weekly-encrypted-backup",
-                job => job.RunWeeklyAsync(Guid.NewGuid().ToString("D"), CancellationToken.None),
+                job => job.RunWeeklyAsync(null, CancellationToken.None),
                 Cron.Weekly(DayOfWeek.Sunday, 3, 0));
 
             RecurringJob.AddOrUpdate<RestoreDrillJob>(
                 "weekly-restore-drill",
-                job => job.RunAsync(Guid.NewGuid().ToString("D"), CancellationToken.None),
+                job => job.RunAsync(null, CancellationToken.None),
                 Cron.Weekly(DayOfWeek.Sunday, 4, 0));
         }
         catch

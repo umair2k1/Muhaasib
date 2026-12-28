@@ -12,7 +12,10 @@ public record UpdateBranchCommand(
     string? Gstin,
     bool IsActive,
     string? LocationType = null,
-    Guid? LocationTypeId = null) : IRequest, IHighImpactOperation, ISerializableRequest
+    Guid? LocationTypeId = null) : IRequest, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "branches:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "branches.update";
+    public bool IdempotencyRequired => false;
 }

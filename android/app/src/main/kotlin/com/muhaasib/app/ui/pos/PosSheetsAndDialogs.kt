@@ -136,10 +136,11 @@ internal fun PosCustomerPickerSheet(
 ) {
     var query by remember { mutableStateOf("") }
     val filtered = remember(customers, query) {
-        val term = query.trim().lowercase()
+        val term = query.trim().lowercase(java.util.Locale.ROOT)
         if (term.isEmpty()) customers
         else customers.filter {
-            it.name.lowercase().contains(term) || it.phone.orEmpty().lowercase().contains(term)
+            it.name.lowercase(java.util.Locale.ROOT).contains(term) ||
+                it.phone.orEmpty().lowercase(java.util.Locale.ROOT).contains(term)
         }
     }
 

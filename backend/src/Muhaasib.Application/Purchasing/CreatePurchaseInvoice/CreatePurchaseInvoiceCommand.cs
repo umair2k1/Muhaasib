@@ -121,6 +121,7 @@ public class CreatePurchaseInvoiceValidator : AbstractValidator<CreatePurchaseIn
 
             line.RuleFor(l => l.GstRate)
                 .InclusiveBetween(0m, 100m)
+                .When(l => l.GstRate.HasValue)
                 .WithErrorCode("invalid_gst_rate")
                 .WithMessage("GST rate must be between 0 and 100.");
 
@@ -221,7 +222,7 @@ public class CreatePurchaseInvoiceValidator : AbstractValidator<CreatePurchaseIn
                     var specs = x.Lines
                         .Select(l => new PurchaseInvoiceLineSpec(
                             l.ProductId!.Value, l.ProductVariantId, l.Qty, l.PurchaseRate,
-                            l.LineDiscount, l.HsnCode, l.GstRate, l.IsTaxCreditable))
+                            l.LineDiscount, l.HsnCode, l.GstRate ?? 0m, l.IsTaxCreditable))
                         .ToList();
                     var allocation = PurchaseInvoiceAllocator.Allocate(
                         specs, x.Freight, x.PurchaseDiscount, x.NonCreditableTax, x.OtherAdjustments, isInterState: false);

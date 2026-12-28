@@ -185,7 +185,7 @@ object OpeningBalanceFileValidator {
     fun extensionOf(fileName: String): String {
         val cleaned = fileName.substringAfterLast('/').substringAfterLast('\\').trim()
         val dot = cleaned.lastIndexOf('.')
-        return if (dot >= 0 && dot < cleaned.lastIndex) cleaned.substring(dot + 1).lowercase() else ""
+        return if (dot >= 0 && dot < cleaned.lastIndex) cleaned.substring(dot + 1).lowercase(java.util.Locale.ROOT) else ""
     }
 
     fun validate(fileName: String, bytes: ByteArray): ApiError? {
@@ -333,7 +333,7 @@ object SupplierInvoiceCsvParser {
     }
 
     private fun normalizeHeader(raw: String): String =
-        raw.trim().lowercase().replace(Regex("""[\s-]+"""), "_")
+        raw.trim().lowercase(java.util.Locale.ROOT).replace(Regex("""[\s-]+"""), "_")
 
     private data class CsvRecordsResult(
         val records: List<List<String>>,
@@ -493,7 +493,7 @@ class OpeningBalancesRepository @Inject constructor(
         val cleanCategory = category.trim()
         val mime = if (cleanFormat == "xlsx") ReportExportFormats.MIME_XLSX else ReportExportFormats.MIME_CSV
         safeCappedDownloadCall(
-            fallbackFileName = "opening-balance-${cleanCategory.lowercase()}.$cleanFormat",
+            fallbackFileName = "opening-balance-${cleanCategory.lowercase(java.util.Locale.ROOT)}.$cleanFormat",
             fallbackMimeType = mime,
             maxBytes = OpeningBalanceLimits.MAX_TEMPLATE_DOWNLOAD_BYTES,
             oversizedCode = "template_too_large",

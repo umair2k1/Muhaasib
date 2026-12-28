@@ -1,6 +1,8 @@
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Muhaasib.Application.Abstractions;
+using Muhaasib.Application.Behaviors;
 using Muhaasib.Application.Platform;
 using Muhaasib.Domain.Devices;
 using Muhaasib.Domain.Exceptions;
@@ -16,6 +18,9 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
     private readonly IBusinessClock _clock;
     private readonly IClientRequestContext? _clientContext;
     private readonly IAuditWriter? _audit;
+    private readonly IMemoryCache? _cache;
+    private readonly TokenVersionCacheCoordinator? _tokenVersionCoordinator;
+    private readonly TransactionPostCommitContext? _postCommit;
 
     public RefreshHandler(
         IAppDbContext db,
@@ -23,7 +28,10 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
         IJwtTokenService jwt,
         IBusinessClock clock,
         IClientRequestContext? clientContext = null,
-        IAuditWriter? audit = null)
+        IAuditWriter? audit = null,
+        IMemoryCache? cache = null,
+        TokenVersionCacheCoordinator? tokenVersionCoordinator = null,
+        TransactionPostCommitContext? postCommit = null)
     {
         _db = db;
         _refreshTokenService = refreshTokenService;
@@ -31,6 +39,9 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
         _clock = clock;
         _clientContext = clientContext;
         _audit = audit;
+        _cache = cache;
+        _tokenVersionCoordinator = tokenVersionCoordinator;
+        _postCommit = postCommit;
     }
 
     public async Task<RefreshResult> Handle(RefreshCommand request, CancellationToken ct)
@@ -84,6 +95,10 @@ public class RefreshHandler : IRequestHandler<RefreshCommand, RefreshResult>
                 .Where(t => t.FamilyId == token.FamilyId).ToListAsync(ct);
             foreach (var t in family) t.Revoke();
             user.BumpTokenVersion();
+            if (_cache is not null)
+            {
+                TokenVersionCacheCoordinator.InvalidateAfterCommit(_postCommit, _tokenVersionCoordinator, _cache, user.Id);
+            }
             if (_audit is not null)
             {
                 await _audit.WriteForActorAsync(

@@ -58,6 +58,8 @@ public class SupplierTransaction
             if (string.IsNullOrWhiteSpace(paymentMode) || !SupplierPaymentMode.IsValid(paymentMode))
                 throw new DomainValidationException("invalid_payment_mode", "Payment mode is required and must be valid for Payment transactions.");
             normalizedPaymentMode = SupplierPaymentMode.Normalize(paymentMode);
+            if (string.Equals(normalizedPaymentMode, SupplierPaymentMode.Credit, StringComparison.Ordinal))
+                throw new DomainValidationException("invalid_payment_mode", "Credit mode cannot be used for supplier Payment transactions.");
         }
         else if (paymentMode != null)
         {

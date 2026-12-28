@@ -550,4 +550,259 @@ class InvoiceTemplatesTest {
         assertNull(parsed.templateId)
         assertFalse(parsed.mathVerified)
     }
+
+    @Test
+    fun parseQtyAndUnit_handles_thousands_commas() {
+        val (q1, u1) = InvoiceTemplates.parseQtyAndUnit("1,000 pcs", isDotMatrix = false)
+        assertEquals(BigDecimal("1000"), q1)
+        assertEquals("pcs", u1)
+
+        val (q2, u2) = InvoiceTemplates.parseQtyAndUnit("1,250.5 kg", isDotMatrix = false)
+        assertEquals(BigDecimal("1250.5"), q2)
+        assertEquals("kg", u2)
+
+        val (q3, u3) = InvoiceTemplates.parseQtyAndUnit("1,00,000 NOS", isDotMatrix = false)
+        assertEquals(BigDecimal("100000"), q3)
+        assertEquals("NOS", u3)
+    }
+
+    @Test
+    fun parsePercent_handles_100_percent_and_rejects_rupee_amounts_or_over_100() {
+        assertEquals(BigDecimal("100"), InvoiceTemplates.parsePercent("100%", isDotMatrix = false))
+        assertEquals(BigDecimal("100.00"), InvoiceTemplates.parsePercent("100.00%", isDotMatrix = false))
+        assertEquals(BigDecimal("18.0"), InvoiceTemplates.parsePercent("18.0", isDotMatrix = false))
+        assertNull(InvoiceTemplates.parsePercent("125%", isDotMatrix = false))
+        assertNull(InvoiceTemplates.parsePercent("125.00", isDotMatrix = false))
+        assertNull(InvoiceTemplates.parsePercent("₹45.00", isDotMatrix = false))
+        assertNull(InvoiceTemplates.parsePercent("Rs. 18", isDotMatrix = false))
+    }
+
+    @Test
+    fun disc_column_three_digit_rupee_value_is_not_parsed_as_twelve_percent() {
+        val doc = docFromRows(
+            listOf(
+                listOf(span("TEST TRADERS", 60, 40, 320)),
+                listOf(span("Invoice No: TT-9", 900, 40, 1200), span("Date: 10-12-2026", 900, 70, 1200)),
+                listOf(
+                    span("Description of Goods", 120, 200, 420),
+                    span("Qty", 660, 200, 720),
+                    span("Rate", 800, 200, 880),
+                    span("Disc. %", 960, 200, 1060),
+                    span("Amount", 1240, 200, 1380),
+                ),
+                listOf(
+                    span("STEEL POT", 120, 260, 340),
+                    span("1", 675, 260, 705),
+                    span("1000.00", 790, 260, 900),
+                    span("125.00", 960, 260, 1060),
+                    span("1000.00", 1240, 260, 1380),
+                ),
+                listOf(span("Net Payable", 960, 360, 1140), span("1000.00", 1240, 360, 1380)),
+            ),
+        )
+
+        val parsed = InvoiceTemplates.parse(doc)
+        assertEquals(1, parsed.lines.size)
+        assertEquals(BigDecimal("0.00"), parsed.lines[0].lineDiscount)
+        assertEquals(BigDecimal("1000.00"), parsed.printedBillTotal)
+        assertTrue(parsed.mathVerified)
+    }
+
+    @Test
+    fun freight_rejects_vehicle_plate_and_phone_but_parses_real_freight() {
+        val noiseDoc = docFromRows(
+            listOf(
+                listOf(span("ABC SUPPLIERS", 60, 40, 320)),
+                listOf(span("Invoice No: A-1", 900, 40, 1200), span("Date: 11-12-2026", 900, 70, 1200)),
+                listOf(
+                    span("Description of Goods", 120, 200, 420),
+                    span("Qty", 660, 200, 720),
+                    span("Rate", 820, 200, 900),
+                    span("Amount", 1240, 200, 1380),
+                ),
+                listOf(span("MIXER JAR", 120, 260, 300), span("1", 675, 260, 705), span("500.00", 815, 260, 915), span("500.00", 1240, 260, 1380)),
+                listOf(span("Transport: MH04AB1234", 120, 340, 480)),
+                listOf(span("Freight Phone: 9820123456", 120, 370, 500)),
+                listOf(span("Bill Total", 960, 420, 1120), span("500.00", 1240, 420, 1380)),
+            ),
+        )
+        val noiseParsed = InvoiceTemplates.parse(noiseDoc)
+        assertNull(noiseParsed.freight)
+        assertEquals(BigDecimal("500.00"), noiseParsed.printedBillTotal)
+        assertTrue(noiseParsed.mathVerified)
+
+        val validFreightDoc = docFromRows(
+            listOf(
+                listOf(span("ABC SUPPLIERS", 60, 40, 320)),
+                listOf(span("Invoice No: A-2", 900, 40, 1200), span("Date: 11-12-2026", 900, 70, 1200)),
+                listOf(
+                    span("Description of Goods", 120, 200, 420),
+                    span("Qty", 660, 200, 720),
+                    span("Rate", 820, 200, 900),
+                    span("Amount", 1240, 200, 1380),
+                ),
+                listOf(span("MIXER JAR", 120, 260, 300), span("1", 675, 260, 705), span("500.00", 815, 260, 915), span("500.00", 1240, 260, 1380)),
+                listOf(span("Freight Charges: 150.00", 700, 340, 1380)),
+                listOf(span("Amount Payable", 920, 400, 1140), span("650.00", 1240, 400, 1380)),
+            ),
+        )
+        val freightParsed = InvoiceTemplates.parse(validFreightDoc)
+        assertEquals(BigDecimal("150.00"), freightParsed.freight)
+        assertEquals(BigDecimal("650.00"), freightParsed.printedBillTotal)
+        assertTrue(freightParsed.mathVerified)
+    }
+
+    @Test
+    fun footer_parses_negative_discounts_and_total_label_variants() {
+        val doc1 = docFromRows(
+            listOf(
+                listOf(span("XYZ STORE", 60, 40, 300)),
+                listOf(span("Invoice No: X-1", 900, 40, 1200), span("Date: 12-12-2026", 900, 70, 1200)),
+                listOf(
+                    span("Description of Goods", 120, 200, 420),
+                    span("Qty", 660, 200, 720),
+                    span("Rate", 820, 200, 900),
+                    span("Amount", 1240, 200, 1380),
+                ),
+                listOf(span("THERMOS FLASK", 120, 260, 360), span("1", 675, 260, 705), span("1000.00", 810, 260, 920), span("1000.00", 1240, 260, 1380)),
+                listOf(span("Less: Discount", 800, 340, 1020), span("-50.00", 1260, 340, 1380)),
+                listOf(span("Invoice Total", 800, 390, 1020), span("950.00", 1260, 390, 1380)),
+            ),
+        )
+        val parsed1 = InvoiceTemplates.parse(doc1)
+        assertEquals(BigDecimal("50.00"), parsed1.purchaseDiscount)
+        assertEquals(BigDecimal("950.00"), parsed1.printedBillTotal)
+        assertTrue(parsed1.mathVerified)
+
+        val doc2 = docFromRows(
+            listOf(
+                listOf(span("XYZ STORE", 60, 40, 300)),
+                listOf(span("Invoice No: X-2", 900, 40, 1200), span("Date: 12-12-2026", 900, 70, 1200)),
+                listOf(
+                    span("Description of Goods", 120, 200, 420),
+                    span("Qty", 660, 200, 720),
+                    span("Rate", 820, 200, 900),
+                    span("Amount", 1240, 200, 1380),
+                ),
+                listOf(span("THERMOS FLASK", 120, 260, 360), span("1", 675, 260, 705), span("1000.00", 810, 260, 920), span("1000.00", 1240, 260, 1380)),
+                listOf(span("Discount", 800, 340, 980), span("(-) 50.00", 1230, 340, 1380)),
+                listOf(span("Total Payable", 800, 390, 1020), span("950.00", 1260, 390, 1380)),
+            ),
+        )
+        val parsed2 = InvoiceTemplates.parse(doc2)
+        assertEquals(BigDecimal("50.00"), parsed2.purchaseDiscount)
+        assertEquals(BigDecimal("950.00"), parsed2.printedBillTotal)
+        assertTrue(parsed2.mathVerified)
+    }
+
+    @Test
+    fun igst_invoice_verifies_using_inter_state_tax_calculation() {
+        val doc = docFromRows(
+            listOf(
+                listOf(span("INTERSTATE METALS", 60, 40, 420)),
+                listOf(span("GSTIN: 24AAACI1234F1Z5", 60, 80, 400)),
+                listOf(span("Invoice No: IG-1", 900, 80, 1220), span("Date: 14-12-2026", 900, 110, 1220)),
+                listOf(
+                    span("Description of Goods", 120, 220, 420),
+                    span("HSN", 540, 220, 610),
+                    span("Qty", 660, 220, 720),
+                    span("Rate", 820, 220, 900),
+                    span("Amount", 1240, 220, 1380),
+                ),
+                listOf(span("BRASS ITEM", 120, 280, 320), span("7418", 540, 280, 610), span("1", 675, 280, 705), span("100.10", 815, 280, 910), span("100.10", 1250, 280, 1380)),
+                listOf(span("Add : IGST @ 5.00 %", 700, 350, 1020), span("5.01", 1270, 350, 1380)),
+                listOf(span("Net Payable", 760, 410, 980), span("105.11", 1250, 410, 1380)),
+            ),
+        )
+        val parsed = InvoiceTemplates.parse(doc)
+        assertEquals(BigDecimal("5.00"), parsed.lines[0].gstRate)
+        assertTrue(parsed.mathVerified)
+        assertEquals(BigDecimal("0.00"), parsed.mathDiscrepancy)
+
+        val strictVerify = InvoiceMathVerifier.verify(
+            lines = parsed.lines,
+            printedBillTotal = BigDecimal("105.11"),
+            isInterState = true,
+            tolerance = BigDecimal.ZERO,
+        )
+        assertTrue(strictVerify.verified)
+        assertEquals(BigDecimal("5.01"), strictVerify.computedTaxTotal)
+    }
+
+    @Test
+    fun missing_invoice_number_falls_back_to_unbilled_and_marks_lines_non_creditable() {
+        val doc = docFromRows(
+            listOf(
+                listOf(span("JAIN CORPORATION", 60, 40, 380)),
+                listOf(span("GSTIN/UIN:", 60, 80, 180), span("27AALPJ3962F1ZK", 190, 80, 410)),
+                listOf(span("Dated", 1100, 80, 1180), span("18-Dec-26", 1100, 110, 1240)),
+                listOf(
+                    span("Sl", 40, 260, 75),
+                    span("Description of Goods", 120, 260, 420),
+                    span("HSN/SAC", 620, 260, 730),
+                    span("Quantity", 760, 260, 860),
+                    span("Rate", 900, 260, 980),
+                    span("Rate", 1040, 260, 1110),
+                    span("per", 1135, 260, 1175),
+                    span("Disc. %", 1200, 260, 1290),
+                    span("Amount", 1380, 260, 1490),
+                ),
+                listOf(span("No", 40, 285, 75), span("(Incl. of Tax)", 880, 285, 1020)),
+                listOf(
+                    span("1", 45, 340, 65),
+                    span("LAOPALA CUP SET", 120, 340, 460),
+                    span("70134900", 620, 340, 730),
+                    span("1.00 NO", 765, 340, 860),
+                    span("118.00", 900, 340, 990),
+                    span("100.00", 1040, 340, 1120),
+                    span("NO", 1135, 340, 1175),
+                    span("0%", 1210, 340, 1280),
+                    span("100.00", 1390, 340, 1490),
+                ),
+                listOf(span("OUTPUT CGST @9%", 420, 410, 650), span("9 %", 1130, 410, 1180), span("9.00", 1390, 410, 1490)),
+                listOf(span("OUTPUT SGST @9%", 420, 440, 650), span("9 %", 1130, 440, 1180), span("9.00", 1390, 440, 1490)),
+                listOf(span("Total", 500, 520, 580), span("₹ 118.00", 1370, 520, 1490)),
+            ),
+        )
+        val parsed = InvoiceTemplates.parse(doc)
+        assertNull(parsed.supplierInvoiceNo)
+        assertEquals("UNBILLED", parsed.documentClassification)
+        assertFalse(parsed.lines[0].isTaxCreditable)
+    }
+
+    @Test
+    fun ai_json_preserves_3dp_qty_and_marks_no_formal_invoice_non_creditable() {
+        val noFormalJson = """
+            {
+              "supplierName": "Local Supplier",
+              "documentClassification": "NO_FORMAL_INVOICE",
+              "printedBillTotal": "545.75",
+              "lines": [
+                {"rawDescription": "Steel Wire", "qty": "4.625", "unit": "kg", "purchaseRate": "100.00", "gstRate": "18"},
+                {"rawDescription": "Copper Strip", "qty": "1.2346", "unit": "kg", "purchaseRate": "50.00", "gstRate": "18"}
+              ]
+            }
+        """.trimIndent()
+        val parsedNoFormal = OnDeviceGenAiInvoiceExtractor.parseAiJson(noFormalJson)
+        assertNotNull(parsedNoFormal)
+        assertEquals(BigDecimal("4.625"), parsedNoFormal!!.lines[0].qty)
+        assertEquals(BigDecimal("1.235"), parsedNoFormal.lines[1].qty)
+        assertFalse(parsedNoFormal.lines[0].isTaxCreditable)
+        assertFalse(parsedNoFormal.lines[1].isTaxCreditable)
+
+        val invoicedJson = """
+            {
+              "supplierName": "Registered Supplier",
+              "supplierInvoiceNo": "INV-99",
+              "documentClassification": "INVOICED",
+              "lines": [
+                {"rawDescription": "Steel Wire", "qty": "2.125", "unit": "kg", "purchaseRate": "100.00", "gstRate": "18"}
+              ]
+            }
+        """.trimIndent()
+        val parsedInvoiced = OnDeviceGenAiInvoiceExtractor.parseAiJson(invoicedJson)
+        assertNotNull(parsedInvoiced)
+        assertEquals(BigDecimal("2.125"), parsedInvoiced!!.lines[0].qty)
+        assertTrue(parsedInvoiced.lines[0].isTaxCreditable)
+    }
 }

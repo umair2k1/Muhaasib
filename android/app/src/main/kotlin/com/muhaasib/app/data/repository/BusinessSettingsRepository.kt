@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -196,7 +197,7 @@ class BusinessSettingsRepository @Inject constructor(
         val created = safeApiCall {
             apiProvider.branchesApi().branchesCreate(
                 CreateBranchCommand(
-                    code = code.trim().uppercase(),
+                    code = code.trim().uppercase(Locale.ROOT),
                     name = name.trim(),
                     address = address?.trim()?.ifEmpty { null },
                     phone = phone?.trim()?.ifEmpty { null },

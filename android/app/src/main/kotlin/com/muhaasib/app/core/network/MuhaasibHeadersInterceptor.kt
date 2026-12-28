@@ -3,6 +3,8 @@ package com.muhaasib.app.core.network
 import android.os.Build
 import com.muhaasib.app.BuildConfig
 import com.muhaasib.app.core.security.SessionVault
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.io.IOException
@@ -36,6 +38,21 @@ data class SessionGenerationTag(val generation: Long)
  */
 data class ExplicitBranchHeaderTag(val branchId: String?)
 
+internal fun apiRelativePath(requestUrl: HttpUrl, baseUrl: String?): String {
+    val path = requestUrl.encodedPath
+    val parsedBase = baseUrl?.trim()?.takeIf { it.isNotEmpty() }
+        ?.let { SessionVault.normalizeBaseUrl(it).toHttpUrlOrNull() }
+    val basePath = parsedBase?.encodedPath?.trimEnd('/').orEmpty()
+    if (basePath.isNotEmpty() && (path == basePath || path.startsWith("$basePath/"))) {
+        val stripped = path.removePrefix(basePath)
+        return if (stripped.startsWith("/")) stripped else "/$stripped"
+    }
+    return path
+}
+
+internal fun matchesApiPrefix(relativePath: String, prefix: String): Boolean =
+    relativePath == prefix || relativePath.startsWith("$prefix/")
+
 /**
  * Attaches required correlation, device, client-platform, operation-id, branch, and bearer headers.
  */
@@ -47,7 +64,6 @@ class MuhaasibHeadersInterceptor @Inject constructor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
-        val path = original.url.encodedPath
         val requiredGeneration = original.tag(SessionGenerationTag::class.java)?.generation
         val (generation, session) = sessionVault.snapshotWithGeneration()
         if (requiredGeneration != null && generation != requiredGeneration) {
@@ -55,6 +71,8 @@ class MuhaasibHeadersInterceptor @Inject constructor(
                 "Session changed before request dispatch (expected generation $requiredGeneration, current $generation).",
             )
         }
+        val effectiveBaseUrl = session?.serverBaseUrl?.takeIf { it.isNotBlank() } ?: sessionVault.getServerBaseUrl()
+        val path = apiRelativePath(original.url, effectiveBaseUrl)
 
         val builder = original.newBuilder()
             .header("X-Device-Id", deviceIdentityProvider.deviceId())
@@ -70,11 +88,11 @@ class MuhaasibHeadersInterceptor @Inject constructor(
             builder.header("X-Operation-Id", idempotencyKey)
         }
 
-        val isAnonymousEndpoint = path.startsWith("/api/auth/login")
-            || path.startsWith("/api/auth/refresh")
-            || path.startsWith("/api/auth/logout")
-            || path.startsWith("/api/devices/enroll")
-            || path.startsWith("/api/tenant/public-profile")
+        val isAnonymousEndpoint = matchesApiPrefix(path, "/api/auth/login")
+            || matchesApiPrefix(path, "/api/auth/refresh")
+            || matchesApiPrefix(path, "/api/auth/logout")
+            || matchesApiPrefix(path, "/api/devices/enroll")
+            || matchesApiPrefix(path, "/api/tenant/public-profile")
 
         val matchesPinnedOrigin = session == null || SessionVault.matchesSessionOrigin(original.url, session.serverBaseUrl)
 

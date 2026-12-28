@@ -146,11 +146,38 @@ public class CreateSupplierReturnHandler : IRequestHandler<CreateSupplierReturnC
 
             if (line.ImeiNumbers is { Length: > 0 })
             {
-                foreach (var imeiStr in line.ImeiNumbers)
+                if (!QuantityRules.IsInteger(effectiveQty) || line.ImeiNumbers.Length != (int)effectiveQty)
                 {
+                    throw new DomainValidationException(
+                        "imei_count_mismatch",
+                        $"The number of IMEIs ({line.ImeiNumbers.Length}) must exactly match the return quantity ({QuantityRules.Format(effectiveQty)}).");
+                }
+
+                var seenImeis = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var rawImei in line.ImeiNumbers)
+                {
+                    var imeiStr = rawImei?.Trim() ?? string.Empty;
+                    if (imeiStr.Length == 0)
+                    {
+                        throw new DomainValidationException("invalid_imei", "IMEI cannot be empty.");
+                    }
+
+                    if (!seenImeis.Add(imeiStr))
+                    {
+                        throw new DomainValidationException("duplicate_imei", $"Duplicate IMEI '{imeiStr}' in supplier return line.");
+                    }
+
                     var imeiRow = await _db.Set<InventoryImei>()
                         .FirstOrDefaultAsync(i => i.TenantId == _scope.TenantId && i.BranchId == branchId && i.Imei == imeiStr, ct)
                         ?? throw new DomainValidationException("imei_not_found", $"IMEI {imeiStr} not found at this branch.");
+
+                    if (!line.ProductId.HasValue || imeiRow.ProductId != line.ProductId.Value)
+                    {
+                        throw new DomainValidationException(
+                            "imei_product_mismatch",
+                            $"IMEI {imeiStr} does not belong to product '{line.ItemName}'.");
+                    }
+
                     imeiRow.MarkReturnedToSupplier(supplierReturn.Id);
                 }
             }

@@ -106,7 +106,7 @@ object ErrorDiagnosticFormatter {
         val trimmed = rawUrl.trim()
         if (trimmed.isEmpty()) return null
         val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
-        val scheme = uri.scheme?.lowercase() ?: return null
+        val scheme = uri.scheme?.lowercase(java.util.Locale.ROOT) ?: return null
         if (scheme != "http" && scheme != "https") return null
         val host = uri.host?.takeIf { it.isNotBlank() } ?: return null
         val port = if (uri.port != -1) ":${uri.port}" else ""

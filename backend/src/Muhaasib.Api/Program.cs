@@ -6,8 +6,11 @@ using Microsoft.EntityFrameworkCore;
 using Serilog;
 using Muhaasib.Api.Middleware;
 using Muhaasib.Infrastructure.Persistence;
+using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.IdentityModel.Tokens;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
@@ -30,6 +33,24 @@ builder.Services.AddControllers(options =>
 {
     options.JsonSerializerOptions.Converters.Add(new FlexibleDateOnlyJsonConverter());
     options.JsonSerializerOptions.Converters.Add(new FlexibleNullableDateOnlyJsonConverter());
+});
+
+// Forwarded headers from reverse proxies (must run before rate limiting and HTTPS redirection).
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = Math.Clamp(builder.Configuration.GetValue<int?>("ForwardedHeaders:ForwardLimit") ?? 1, 1, 10);
+    var knownProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>();
+    if (knownProxies is { Length: > 0 })
+    {
+        foreach (var proxy in knownProxies)
+        {
+            if (IPAddress.TryParse(proxy, out var ip))
+            {
+                options.KnownProxies.Add(ip);
+            }
+        }
+    }
 });
 
 // Rate Limiting (P-312)
@@ -57,15 +78,34 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0
             }));
 
+    options.AddPolicy("refresh", context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+
     options.OnRejected = async (context, ct) =>
     {
+        var correlationId = context.HttpContext.Response.Headers["X-Correlation-Id"].FirstOrDefault()
+            ?? context.HttpContext.RequestServices.GetService<ICorrelationContextAccessor>()?.CorrelationId
+            ?? context.HttpContext.TraceIdentifier;
+
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
         context.HttpContext.Response.ContentType = "application/problem+json";
-        await context.HttpContext.Response.WriteAsJsonAsync(new
+        var problem = new ProblemDetails
         {
-            status = 429,
-            title = "Too many requests. Please slow down.",
-            code = "rate_limited"
-        }, ct);
+            Status = StatusCodes.Status429TooManyRequests,
+            Title = "Too many requests. Please slow down.",
+            Type = "https://muhaasib.io/errors/rate_limited"
+        };
+        problem.Extensions["code"] = "rate_limited";
+        problem.Extensions["correlationId"] = correlationId;
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            problem, (JsonSerializerOptions?)null, "application/problem+json", ct);
     };
 });
 
@@ -147,7 +187,7 @@ builder.Services.Configure<Muhaasib.Application.Platform.Backups.BackupOptions>(
 builder.Services.AddSingleton<Muhaasib.Application.Platform.Backups.IBackupFailureNotifier, Muhaasib.Infrastructure.Platform.WebhookBackupFailureNotifier>();
 builder.Services.AddScoped<Muhaasib.Application.Platform.Backups.IBackupArtifactService, Muhaasib.Infrastructure.Platform.BackupArtifactService>();
 
-// Optional OCR/AI Invoice Extraction module (§21 — disabled by default in appsettings.json)
+// Optional OCR/AI Invoice Extraction module (§21 — enabled by default in appsettings.json; override via OcrExtraction:Enabled)
 builder.Services.AddInvoiceOcrModule(builder.Configuration);
 
 // External open-API barcode lookup chain (tenant-cached in PostgreSQL)
@@ -236,6 +276,10 @@ builder.Services.AddScoped<Muhaasib.Application.Abstractions.IIdempotencyStore, 
 builder.Services.AddValidatorsFromAssembly(typeof(Muhaasib.Application.AssemblyMarker).Assembly);
 
 // Authentication & Authorization (P-106, P-114, P-302)
+var allowInsecureJwtDevKey = builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing");
+var jwtSigningKey = Muhaasib.Infrastructure.Identity.JwtTokenService.ValidateSigningKey(
+    builder.Configuration["Jwt:SigningKey"],
+    allowInsecureJwtDevKey);
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
@@ -248,7 +292,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidAudience = builder.Configuration["Jwt:Audience"],
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(
-                Encoding.UTF8.GetBytes(builder.Configuration["Jwt:SigningKey"]!)),
+                Encoding.UTF8.GetBytes(jwtSigningKey)),
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(30),
             NameClaimType = "sub"
@@ -330,8 +374,11 @@ builder.Services.AddSwaggerGen(c =>
         }
     });
 });
+builder.Services.AddResponseCaching();
 builder.Services.AddOpenApiDocument(doc =>
 {
+    doc.Title = "Muhaasib API";
+    doc.Version = "v1";
     doc.OperationProcessors.Add(new Muhaasib.Api.OpenApi.RequiredIdempotencyKeyOperationProcessor());
 });
 
@@ -351,8 +398,11 @@ builder.Host.UseSerilog((context, services, configuration) =>
 
 var app = builder.Build();
 app.UseMiddleware<CorrelationIdMiddleware>();
+app.UseMiddleware<ExceptionHandlingMiddleware>();
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseCors("Default");
+app.UseResponseCaching();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -621,6 +671,7 @@ public partial class Program
                 var exportHandler = new ExportTenantDataHandler(db, accessScope, storage, clock, storageOpts);
 
                 await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+                await db.ExecuteRawSqlAsync("SELECT set_config('app.tenant_id', {0}, true)", new object[] { tenant.Id.ToString() }, CancellationToken.None);
                 await db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), CancellationToken.None);
 
                 var branchCount = await db.Branches.IgnoreQueryFilters()
@@ -775,6 +826,8 @@ public partial class Program
                 var handler = new ExportTenantDataHandler(db, accessScope, storage, clock, storageOpts);
 
                 await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+                await db.ExecuteRawSqlAsync("SELECT set_config('app.tenant_id', {0}, true)", new object[] { tenant.Id.ToString() }, CancellationToken.None);
+                await db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), CancellationToken.None);
                 var backup = await handler.Handle(new ExportTenantDataCommand(), CancellationToken.None);
                 await tx.CommitAsync();
 
@@ -815,6 +868,8 @@ public partial class Program
                 var handler = new ImportTenantDataHandler(db, accessScope, objectStorage: storage);
 
                 await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead);
+                await db.ExecuteRawSqlAsync("SELECT set_config('app.tenant_id', {0}, true)", new object[] { backup.TenantId.ToString() }, CancellationToken.None);
+                await db.ExecuteRawSqlAsync("SET LOCAL app.all_branches = 'true'", Array.Empty<object>(), CancellationToken.None);
                 var result = await handler.Handle(new ImportTenantDataCommand(backup), CancellationToken.None);
                 if (!result.Success)
                 {

@@ -40,6 +40,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.OffsetDateTime
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -647,7 +648,7 @@ class SuppliersAndPurchasesRepository @Inject constructor(
         pageSize: Int = DEFAULT_PAGE_SIZE,
         expectedGeneration: Long? = null,
     ): AppResult<PurchaseInvoiceSummaryPagedResultDto> = withContext(ioDispatcher) {
-        val normalizedClass = documentClassification?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val normalizedClass = documentClassification?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
         val apiCall = if (normalizedClass == PurchaseDocumentClassifications.UNBILLED) {
             safeApiCall {
                 apiProvider.purchasesApi(expectedGeneration = expectedGeneration, branchId = branchId)
@@ -775,7 +776,7 @@ class SuppliersAndPurchasesRepository @Inject constructor(
         idempotencyKey: String = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<DocumentAttachmentDto> = withContext(ioDispatcher) {
-        val canonicalType = contentType.trim().lowercase()
+        val canonicalType = contentType.trim().lowercase(Locale.ROOT)
         val validationError = ExpenseAttachmentValidator.validate(bytes, canonicalType)
         if (validationError != null) {
             return@withContext AppResult.Failure(validationError)
@@ -808,7 +809,7 @@ class SuppliersAndPurchasesRepository @Inject constructor(
         pageSize: Int = DEFAULT_PAGE_SIZE,
         expectedGeneration: Long? = null,
     ): AppResult<PurchasePagedResultDto> = withContext(ioDispatcher) {
-        val normalizedClass = documentClassification?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
+        val normalizedClass = documentClassification?.trim()?.uppercase(Locale.ROOT)?.takeIf { it.isNotEmpty() }
         if (normalizedClass == PurchaseDocumentClassifications.UNBILLED) {
             return@withContext when (
                 val res = safeApiCall {
@@ -909,7 +910,7 @@ class SuppliersAndPurchasesRepository @Inject constructor(
         idempotencyKey: String = UUID.randomUUID().toString(),
         expectedGeneration: Long? = null,
     ): AppResult<DocumentAttachmentDto> = withContext(ioDispatcher) {
-        val canonicalType = contentType.trim().lowercase()
+        val canonicalType = contentType.trim().lowercase(Locale.ROOT)
         val validationError = ExpenseAttachmentValidator.validate(bytes, canonicalType)
         if (validationError != null) {
             return@withContext AppResult.Failure(validationError)

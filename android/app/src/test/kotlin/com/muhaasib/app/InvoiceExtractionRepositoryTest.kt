@@ -224,4 +224,45 @@ class InvoiceExtractionRepositoryTest {
         assertEquals("LAOPALA NOVO CUP REGULAR", input.newProduct?.name)
         assertEquals(BigDecimal("375.00"), input.newProduct?.mrp)
     }
+
+    @Test
+    fun repository_forwards_caller_idempotency_key_across_retries() = runTest {
+        val draftId = "00000000-0000-0000-0000-000000000051"
+        val draftBody = """
+            {
+              "id": "$draftId",
+              "branchId": "00000000-0000-0000-0000-000000000010",
+              "sourceAttachmentId": "00000000-0000-0000-0000-000000000061",
+              "extractionSource": "ON_DEVICE_OCR",
+              "extractionEngine": "mlkit-text-recognition-latin",
+              "onDeviceProcessed": true,
+              "status": "REVIEWED_AWAITING_CONFIRMATION",
+              "extractedPayloadJson": "{}",
+              "lineCount": 1,
+              "uncertainLineCount": 0,
+              "unmatchedLineCount": 0,
+              "hasUncertainMatches": false,
+              "allUncertainLinesResolved": true,
+              "computedTotalAmount": 118.00,
+              "createdByUserId": "00000000-0000-0000-0000-000000000001",
+              "createdAt": "2026-12-26T10:00:00Z",
+              "rowVersion": 2
+            }
+        """.trimIndent()
+        val reviewKey = "retry-review-key-123"
+        val reviewed = ReviewedInvoicePayload(
+            purchaseDate = "2026-12-26",
+            lines = listOf(buildReviewedInvoiceLineInput(productId = "p1", qty = BigDecimal("1"), purchaseRate = BigDecimal("100.00"))),
+        )
+
+        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"code":"transient_error"}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setHeader("Content-Type", "application/json").setBody(draftBody))
+
+        val first = repo.reviewDraft(draftId = draftId, expectedRowVersion = 1, reviewed = reviewed, idempotencyKey = reviewKey)
+        val second = repo.reviewDraft(draftId = draftId, expectedRowVersion = 1, reviewed = reviewed, idempotencyKey = reviewKey)
+        assertTrue(first is AppResult.Failure)
+        assertTrue(second is AppResult.Success)
+        assertEquals(reviewKey, server.takeRequest().getHeader("Idempotency-Key"))
+        assertEquals(reviewKey, server.takeRequest().getHeader("Idempotency-Key"))
+    }
 }

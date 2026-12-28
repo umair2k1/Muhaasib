@@ -1,6 +1,5 @@
 namespace Muhaasib.Application.Abstractions;
 
-public interface IHighImpactOperation
+public interface IHighImpactOperation : IRequiresPermission
 {
-    string RequiredPermission { get; }
 }

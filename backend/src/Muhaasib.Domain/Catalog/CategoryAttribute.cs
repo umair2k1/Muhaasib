@@ -67,6 +67,36 @@ public partial class CategoryAttribute
         };
     }
 
+    public static CategoryAttribute Rehydrate(
+        Guid id,
+        Guid tenantId,
+        Guid categoryId,
+        string key,
+        string name,
+        string dataType,
+        bool isRequired,
+        string? unit,
+        IEnumerable<string>? allowedValues,
+        int sortOrder,
+        DateTimeOffset createdAt)
+    {
+        var normalizedType = AttributeDataTypes.Normalize(dataType);
+        return new CategoryAttribute
+        {
+            Id = id,
+            TenantId = tenantId,
+            CategoryId = categoryId,
+            Key = NormalizeKey(key),
+            Name = name.Trim(),
+            DataType = normalizedType,
+            IsRequired = isRequired,
+            Unit = string.IsNullOrWhiteSpace(unit) ? null : unit.Trim(),
+            AllowedValues = NormalizeAllowedValues(normalizedType, allowedValues),
+            SortOrder = sortOrder,
+            CreatedAt = createdAt
+        };
+    }
+
     public static string NormalizeKey(string key)
     {
         var normalized = key?.Trim().ToLowerInvariant() ?? string.Empty;

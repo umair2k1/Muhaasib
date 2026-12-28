@@ -118,6 +118,21 @@ public class MuhaasibDbContext : DbContext, Muhaasib.Application.Abstractions.IA
     public Task<int> ExecuteRawSqlAsync(string sql, object[] parameters, CancellationToken ct = default)
         => Database.ExecuteSqlRawAsync(sql, parameters, ct);
 
+    public Task<bool> IsOfflineDuplicateApprovalConsumedAsync(Guid tenantId, Guid approvalRequestId, CancellationToken ct = default)
+    {
+        var approvalIdText = approvalRequestId.ToString();
+        return AuditLogEntries
+            .FromSqlInterpolated($@"
+                SELECT * FROM public.audit_log
+                WHERE tenant_id = {tenantId}
+                  AND action = 'sale.checkout'
+                  AND changes->>'offlineDuplicateOverrideApprovalId' = {approvalIdText}
+                LIMIT 1")
+            .IgnoreQueryFilters()
+            .AsNoTracking()
+            .AnyAsync(ct);
+    }
+
     public IQueryable<Product> FilterProductsByAttribute(IQueryable<Product> query, string key, string? value)
     {
         var normalizedKey = key.Trim().ToLowerInvariant();

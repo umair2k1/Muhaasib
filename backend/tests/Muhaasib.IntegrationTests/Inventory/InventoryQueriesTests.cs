@@ -169,6 +169,7 @@ public class InventoryQueriesTests : IAsyncLifetime
             "DELETE FROM users WHERE id IN (@uAll, @uA); " +
             "DELETE FROM role_permissions WHERE role_id IN (@rAll, @rA); " +
             "DELETE FROM roles WHERE id IN (@rAll, @rA); " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE id IN (@bA, @bB); " +

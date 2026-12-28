@@ -100,7 +100,7 @@ public class RlsPolicyTests : IAsyncLifetime
         var act = () => guard.StartAsync(CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("Refusing to start: the database role bypasses row level security.");
+            .WithMessage("Refusing to start: the database role for ConnectionStrings:Default bypasses row level security.");
     }
 
     [Fact]

@@ -66,7 +66,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import java.util.Locale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,7 +101,9 @@ fun InvoiceExtractionHost(
     if (!state.isSheetOpen) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var pendingCaptureFile by remember { mutableStateOf<File?>(null) }
+    var pendingCapturePath by rememberSaveable { mutableStateOf<String?>(null) }
+    val fileReadOrTooLargeMsg = stringResource(R.string.ocr_file_read_or_too_large)
+    val cameraPermissionDeniedMsg = stringResource(R.string.expenses_camera_permission_denied)
 
     val handleUri: (Uri, String?) -> Unit = { uri, fallbackMime ->
         scope.launch {
@@ -108,9 +113,7 @@ fun InvoiceExtractionHost(
             if (loaded != null) {
                 viewModel.extractDocument(loaded.first, loaded.second, loaded.third)
             } else {
-                viewModel.updateHeader {
-                    it.copy(error = ApiError("attachment_too_large", "Could not read file or file exceeds 10 MB limit."))
-                }
+                viewModel.reportError(ApiError("attachment_too_large", fileReadOrTooLargeMsg))
             }
         }
     }
@@ -124,16 +127,31 @@ fun InvoiceExtractionHost(
     val cameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture(),
     ) { saved ->
-        val file = pendingCaptureFile
-        pendingCaptureFile = null
+        val file = pendingCapturePath?.let(::File)
+        pendingCapturePath = null
         if (saved && file != null && file.exists()) {
             scope.launch {
                 val bytes = withContext(Dispatchers.IO) {
-                    val data = file.readBytes()
-                    file.delete()
-                    data
+                    try {
+                        val size = file.length()
+                        if (size <= 0L || size > ExpenseAttachmentValidator.MAX_SIZE_BYTES) {
+                            null
+                        } else {
+                            file.readBytes()
+                        }
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        null
+                    } finally {
+                        file.delete()
+                    }
                 }
-                viewModel.extractDocument(file.name, "image/jpeg", bytes)
+                if (bytes != null) {
+                    viewModel.extractDocument(file.name, "image/jpeg", bytes)
+                } else {
+                    viewModel.reportError(ApiError("attachment_too_large", fileReadOrTooLargeMsg))
+                }
             }
         } else {
             file?.delete()
@@ -141,17 +159,29 @@ fun InvoiceExtractionHost(
     }
 
     val launchCamera: () -> Unit = {
-        val dir = File(context.cacheDir, "receipt_captures").apply { mkdirs() }
-        val file = File(dir, "invoice_${UUID.randomUUID()}.jpg")
-        pendingCaptureFile = file
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        cameraLauncher.launch(uri)
+        var createdFile: File? = null
+        runCatching {
+            val dir = File(context.cacheDir, "receipt_captures").apply { mkdirs() }
+            val file = File(dir, "invoice_${UUID.randomUUID()}.jpg")
+            createdFile = file
+            pendingCapturePath = file.absolutePath
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            cameraLauncher.launch(uri)
+        }.onFailure { err ->
+            createdFile?.delete()
+            pendingCapturePath = null
+            viewModel.reportError(ApiError("camera_unavailable", err.message ?: fileReadOrTooLargeMsg))
+        }
     }
 
     val cameraPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) launchCamera()
+        if (granted) {
+            launchCamera()
+        } else {
+            viewModel.reportError(ApiError("camera_permission_denied", cameraPermissionDeniedMsg))
+        }
     }
 
     InvoiceExtractionSheet(
@@ -195,8 +225,8 @@ private fun readBoundedInvoiceDocument(
     val fileName = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
         if (c.moveToFirst()) c.getString(0) else null
     } ?: "invoice_scan"
-    val mime = fallbackMime?.substringBefore(';')?.trim()?.lowercase()
-        ?: when (fileName.substringAfterLast('.', "").lowercase()) {
+    val mime = fallbackMime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT)
+        ?: when (fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)) {
             "pdf" -> "application/pdf"
             "png" -> "image/png"
             "webp" -> "image/webp"
@@ -476,6 +506,91 @@ private fun CaptureOrDraftsContent(
         }
     }
 
+    val preview = state.localPreviewOnly
+    if (preview != null) {
+        Surface(
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.ocr_offline_preview_heading),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (state.templateId != null || state.usedAiFallback || state.mathVerified || state.mathDiscrepancy != null) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        state.templateId?.let { tid ->
+                            StatusPill(text = tid.uppercase(Locale.ROOT).replace('_', ' '), tone = StatusTone.INFO)
+                        }
+                        if (state.usedAiFallback) {
+                            StatusPill(text = stringResource(R.string.ocr_ai_fallback_badge), tone = StatusTone.PRIMARY)
+                        }
+                        if (state.mathVerified) {
+                            StatusPill(text = stringResource(R.string.ocr_math_verified_badge), tone = StatusTone.SUCCESS)
+                        } else if (state.mathDiscrepancy != null) {
+                            StatusPill(
+                                text = stringResource(R.string.ocr_math_mismatch_badge, Formatters.currency(state.mathDiscrepancy)),
+                                tone = StatusTone.WARNING,
+                            )
+                        }
+                    }
+                }
+                val headerInvoice = state.supplierInvoiceNo.ifBlank {
+                    stringResource(R.string.suppliers_invoice_unbilled_title)
+                }
+                Text(
+                    text = stringResource(R.string.ocr_confirm_invoice_summary, headerInvoice, state.purchaseDate),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                if (state.supplierName.isNotBlank() || state.supplierGstin.isNotBlank()) {
+                    Text(
+                        text = listOf(state.supplierName, state.supplierGstin)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • "),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                preview.printedBillTotal?.let { total ->
+                    Text(
+                        text = stringResource(R.string.suppliers_grand_total_label, Formatters.currency(total)),
+                        style = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (state.lines.isNotEmpty()) {
+                    HorizontalDivider()
+                    state.lines.forEachIndexed { idx, line ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "${idx + 1}. ${line.rawDescription.ifBlank { line.productName }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.ocr_offline_preview_line_meta,
+                                    line.qtyText,
+                                    line.unit,
+                                    line.purchaseRateText,
+                                    line.gstRateText,
+                                ),
+                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     HorizontalDivider()
     Text(
         text = stringResource(R.string.ocr_saved_drafts_heading),
@@ -528,10 +643,14 @@ private fun CaptureOrDraftsContent(
                         )
                         StatusPill(text = draft.status.orEmpty().replace('_', ' '), tone = tone)
                     }
+                    val lineCount = draft.lineCount ?: 0
                     val uncertain = draft.uncertainLineCount ?: 0
                     Text(
-                        text = "${draft.lineCount ?: 0} lines" +
-                            if (uncertain > 0) " • $uncertain uncertain" else "",
+                        text = if (uncertain > 0) {
+                            stringResource(R.string.ocr_draft_line_count_uncertain, lineCount, uncertain)
+                        } else {
+                            stringResource(R.string.ocr_draft_line_count, lineCount)
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -867,6 +986,35 @@ private fun ReviewAndEditContent(
                         modifier = Modifier.weight(0.8f),
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!line.isNewProduct && line.mrpText.isNotBlank()) {
+                        OutlinedTextField(
+                            value = line.mrpText,
+                            onValueChange = {},
+                            label = { Text(stringResource(R.string.ocr_line_mrp_label)) },
+                            singleLine = true,
+                            readOnly = true,
+                            enabled = false,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = line.hsnCode,
+                        onValueChange = { v -> onUpdateLine(line.localId) { it.copy(hsnCode = v) } },
+                        label = { Text(stringResource(R.string.suppliers_hsn_label)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = line.unit,
+                        onValueChange = { v -> onUpdateLine(line.localId) { it.copy(unit = v) } },
+                        label = { Text(stringResource(R.string.suppliers_unit_label)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.weight(0.8f),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -959,6 +1107,19 @@ private fun ReviewAndEditContent(
             }
         }
     }
+    val showDuplicateOverrideInReview =
+        state.error?.code in setOf("duplicate_supplier_invoice", "duplicate_override_reason_required") ||
+            state.duplicateOverrideReason.isNotBlank()
+    if (showDuplicateOverrideInReview) {
+        OutlinedTextField(
+            value = state.duplicateOverrideReason,
+            onValueChange = { v -> onUpdateHeader { it.copy(duplicateOverrideReason = v) } },
+            label = { Text(stringResource(R.string.suppliers_duplicate_override_label)) },
+            supportingText = { Text(stringResource(R.string.suppliers_duplicate_override_hint)) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
 }
 
 @Composable
@@ -970,6 +1131,8 @@ private fun ConfirmAndPostContent(
 ) {
     val draft = state.activeDraft ?: return
     val total = draft.computedTotalAmount ?: BigDecimal.ZERO
+    val duplicateConflict =
+        state.error?.code in setOf("duplicate_supplier_invoice", "duplicate_override_reason_required")
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -980,18 +1143,44 @@ private fun ConfirmAndPostContent(
             Text(stringResource(R.string.ocr_confirm_heading), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.ocr_source_file_label, draft.sourceAttachment?.originalFileName.orEmpty()), style = MaterialTheme.typography.bodySmall)
             Text(
-                text = "SHA-256: ${draft.sourceAttachment?.plaintextSha256.orEmpty().take(16)}…",
+                text = stringResource(R.string.ocr_sha256_label, draft.sourceAttachment?.plaintextSha256.orEmpty().take(16)),
                 style = MaterialTheme.typography.labelSmall,
             )
             HorizontalDivider()
-            Text("Invoice: ${draft.supplierInvoiceNo ?: "UNBILLED"} • ${draft.purchaseDate.orEmpty()}", style = MaterialTheme.typography.bodyMedium)
-            Text("Lines: ${draft.lineCount}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = stringResource(
+                    R.string.ocr_confirm_invoice_summary,
+                    draft.supplierInvoiceNo?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.suppliers_invoice_unbilled_title),
+                    draft.purchaseDate.orEmpty(),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(R.string.ocr_confirm_lines_summary, draft.lineCount ?: 0),
+                style = MaterialTheme.typography.bodyMedium,
+            )
             Text(
                 text = stringResource(R.string.suppliers_grand_total_label, Formatters.currency(total)),
                 style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
                 fontWeight = FontWeight.Bold,
             )
         }
+    }
+
+    if (duplicateConflict || state.duplicateOverrideReason.isNotBlank()) {
+        OutlinedTextField(
+            value = state.duplicateOverrideReason,
+            onValueChange = { v -> onUpdateHeader { it.copy(duplicateOverrideReason = v) } },
+            label = { Text(stringResource(R.string.suppliers_duplicate_override_label)) },
+            supportingText = if (duplicateConflict) {
+                { Text(stringResource(R.string.suppliers_duplicate_override_hint)) }
+            } else {
+                null
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 
     Row(
@@ -1024,10 +1213,10 @@ private fun LocalProductPickerDialog(
 ) {
     var query by remember { mutableStateOf("") }
     val filtered = remember(products, query) {
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) products.take(40)
         else products.filter {
-            it.name.lowercase().contains(q) || (it.hsnCode?.lowercase()?.contains(q) == true)
+            it.name.lowercase(Locale.ROOT).contains(q) || (it.hsnCode?.lowercase(Locale.ROOT)?.contains(q) == true)
         }.take(40)
     }
     AlertDialog(

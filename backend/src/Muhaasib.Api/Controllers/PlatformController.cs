@@ -39,11 +39,21 @@ public class PlatformController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(idempotencyKey))
         {
-            return BadRequest(new
+            var correlationId = HttpContext.RequestServices.GetService<ICorrelationContextAccessor>()?.CorrelationId
+                ?? HttpContext.TraceIdentifier;
+            var problem = new ProblemDetails
             {
-                code = "idempotency_key_required",
-                message = "POST /api/tenant/import requires an Idempotency-Key header."
-            });
+                Status = StatusCodes.Status400BadRequest,
+                Title = "POST /api/tenant/import requires an Idempotency-Key header.",
+                Type = "https://muhaasib.io/errors/idempotency_key_required"
+            };
+            problem.Extensions["code"] = "idempotency_key_required";
+            problem.Extensions["correlationId"] = correlationId;
+            return new ObjectResult(problem)
+            {
+                StatusCode = StatusCodes.Status400BadRequest,
+                ContentTypes = { "application/problem+json" }
+            };
         }
 
         var command = new ImportTenantDataCommand(backup)
@@ -167,15 +177,34 @@ public class PlatformController : ControllerBase
 
     [HttpPost("/api/tenants/me/logo")]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(2 * 1024 * 1024 + 65536)]
     public async Task<IActionResult> UploadLogo(IFormFile? file, CancellationToken ct)
     {
+        const long maxLogoBytes = 2 * 1024 * 1024;
         if (file == null || file.Length == 0)
         {
             return BadRequest(new { code = "file_required", message = "A logo file is required." });
         }
+        if (file.Length > maxLogoBytes)
+        {
+            return UnprocessableEntity(new { code = "logo_too_large", message = "Logo must be 2MB or smaller." });
+        }
 
-        using var memoryStream = new MemoryStream();
-        await file.CopyToAsync(memoryStream, ct);
+        await using var stream = file.OpenReadStream();
+        using var memoryStream = new MemoryStream((int)Math.Min(file.Length, maxLogoBytes));
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+        {
+            total += read;
+            if (total > maxLogoBytes)
+            {
+                return UnprocessableEntity(new { code = "logo_too_large", message = "Logo must be 2MB or smaller." });
+            }
+            memoryStream.Write(buffer, 0, read);
+        }
+
         var fileBytes = memoryStream.ToArray();
 
         var result = await _mediator.Send(new UploadLogoCommand(fileBytes, file.ContentType), ct);
@@ -185,7 +214,7 @@ public class PlatformController : ControllerBase
     [HttpGet("logo")]
     [HttpGet("logo.png")]
     [AllowAnonymous]
-    [ResponseCache(Duration = 3600, VaryByHeader = "Host")]
+    [ResponseCache(Duration = 3600, VaryByHeader = "Host", VaryByQueryKeys = ["size", "tenantId"])]
     public async Task<IActionResult> GetLogo(
         [FromQuery] int size = 512,
         [FromQuery] Guid? tenantId = null,

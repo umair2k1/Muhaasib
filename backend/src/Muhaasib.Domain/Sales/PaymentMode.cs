@@ -24,6 +24,32 @@ public static class PaymentMode
         SavingsRedemption
     };
 
+    /// <summary>
+    /// Paid tender modes allowed on standalone payments, estimate conversions, and account collections
+    /// (excludes <see cref="Credit"/> and <see cref="SavingsRedemption"/>).
+    /// </summary>
+    public static readonly IReadOnlySet<string> TenderModes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        Cash,
+        UPI,
+        DebitCard,
+        CreditCard,
+        Card
+    };
+
+    /// <summary>
+    /// Paid tender modes allowed at POS checkout (excludes <see cref="Credit"/>; allows <see cref="SavingsRedemption"/>).
+    /// </summary>
+    public static readonly IReadOnlySet<string> CheckoutTenderModes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        Cash,
+        UPI,
+        DebitCard,
+        CreditCard,
+        Card,
+        SavingsRedemption
+    };
+
     public static string Normalize(string mode)
     {
         var trimmed = mode.Trim();

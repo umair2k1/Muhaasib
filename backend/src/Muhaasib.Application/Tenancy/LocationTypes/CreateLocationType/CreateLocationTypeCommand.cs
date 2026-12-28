@@ -8,7 +8,10 @@ public record CreateLocationTypeCommand(
     string Name,
     bool MaintainsCashBalance = false,
     bool HoldsInventory = true)
-    : IRequest<Guid>, IHighImpactOperation, IRequiresOwner
+    : IRequest<Guid>, IHighImpactOperation, IRequiresOwner, IIdempotentRequest
 {
     public string RequiredPermission => "branches:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "location_types.create";
+    public bool IdempotencyRequired => false;
 }

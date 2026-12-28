@@ -131,6 +131,7 @@ public class ProductsControllerTests : IAsyncLifetime
             "DELETE FROM users WHERE id IN (@mId, @cId); " +
             "DELETE FROM role_permissions WHERE role_id IN (@mrId, @crId); " +
             "DELETE FROM roles WHERE id IN (@mrId, @crId); " +
+            "DELETE FROM inventory_cost_history WHERE tenant_id = @tId; " +
             "DELETE FROM branch_inventory WHERE tenant_id = @tId; " +
             "DELETE FROM products WHERE tenant_id = @tId; " +
             "DELETE FROM branches WHERE id = @bId; " +

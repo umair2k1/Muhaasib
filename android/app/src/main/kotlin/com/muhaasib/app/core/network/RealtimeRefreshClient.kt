@@ -111,7 +111,7 @@ object SseEventParser {
         }.getOrNull() ?: return null
 
         val effectiveId = payload.eventId.takeIf { it.isNotBlank() } ?: frame.id?.takeIf { it.isNotBlank() }
-        val effectiveType = (frame.event?.takeIf { it.isNotBlank() } ?: payload.type).lowercase()
+        val effectiveType = (frame.event?.takeIf { it.isNotBlank() } ?: payload.type).lowercase(java.util.Locale.ROOT)
 
         return when (effectiveType) {
             "connected" -> RealtimeStreamEvent.Connected(
@@ -121,7 +121,7 @@ object SseEventParser {
             "resync" -> RealtimeStreamEvent.Resync(eventId = effectiveId)
             "refresh" -> {
                 val scopes = payload.scopes
-                    .map { it.trim().lowercase() }
+                    .map { it.trim().lowercase(java.util.Locale.ROOT) }
                     .filter { it.isNotEmpty() }
                     .toSet()
                 if (scopes.isEmpty()) return null

@@ -11,7 +11,10 @@ public record CreateBranchCommand(
     string? Email,
     string? Gstin,
     string? LocationType = null,
-    Guid? LocationTypeId = null) : IRequest<Guid>, IHighImpactOperation, ISerializableRequest
+    Guid? LocationTypeId = null) : IRequest<Guid>, IHighImpactOperation, ISerializableRequest, IIdempotentRequest
 {
     public string RequiredPermission => "branches:manage";
+    public string? IdempotencyKey { get; init; }
+    public string IdempotencyScope => "branches.create";
+    public bool IdempotencyRequired => false;
 }

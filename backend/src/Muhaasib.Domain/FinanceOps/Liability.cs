@@ -14,6 +14,7 @@ public class Liability
     public string? Status { get; private set; }
     public string? Notes { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+    public uint RowVersion { get; private set; }
 
     private Liability() { }
 

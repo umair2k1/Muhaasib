@@ -1,18 +1,28 @@
+using Muhaasib.Domain.Exceptions;
+using Muhaasib.Domain.Sales;
+
 namespace Muhaasib.Application.Sales.Checkout;
 
 public static class PaymentComposer
 {
-    public static (IReadOnlyList<Muhaasib.Domain.Sales.CustomerPayment> Payments, decimal TotalPaid) Compose(
+    public static (IReadOnlyList<CustomerPayment> Payments, decimal TotalPaid) Compose(
         Guid tenantId, Guid saleId, IReadOnlyList<CheckoutPayment> requested, DateOnly paymentDate, Guid receivedBy,
         string? deviceId = null, string? operationId = null, DateTimeOffset? createdAt = null,
         Guid? offlineClearingAccountId = null)
     {
         var payments = requested.Select(p =>
         {
+            if (string.IsNullOrWhiteSpace(p.PaymentMode) || !PaymentMode.CheckoutTenderModes.Contains(p.PaymentMode.Trim()))
+            {
+                throw new DomainValidationException(
+                    "invalid_payment_mode",
+                    $"Payment mode '{p.PaymentMode}' cannot be recorded as paid tender.");
+            }
+
             var isOfflineElectronic = offlineClearingAccountId.HasValue
-                && Muhaasib.Domain.Sales.PaymentVerification.IsElectronicPaymentMode(p.PaymentMode);
+                && PaymentVerification.IsElectronicPaymentMode(p.PaymentMode);
             var accountId = isOfflineElectronic ? offlineClearingAccountId : p.PaymentAccountId;
-            return Muhaasib.Domain.Sales.CustomerPayment.Create(
+            return CustomerPayment.Create(
                 tenantId, saleId, p.Amount, p.PaymentMode, paymentDate, receivedBy,
                 createdAt: createdAt, deviceId: deviceId, operationId: operationId, paymentAccountId: accountId);
         }).ToList();

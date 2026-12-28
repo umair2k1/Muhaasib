@@ -29,13 +29,34 @@ public sealed record ExternalBarcodeHit(
     decimal? Mrp = null,
     bool? IsVerified = null);
 
+public enum ExternalBarcodeLookupStatus
+{
+    NotFound,
+    Found,
+    TransientFailure
+}
+
+public sealed record ExternalBarcodeLookupResult(
+    ExternalBarcodeLookupStatus Status,
+    ExternalBarcodeHit? Hit = null)
+{
+    public static ExternalBarcodeLookupResult Found(ExternalBarcodeHit hit)
+        => new(ExternalBarcodeLookupStatus.Found, hit);
+
+    public static ExternalBarcodeLookupResult NotFound()
+        => new(ExternalBarcodeLookupStatus.NotFound);
+
+    public static ExternalBarcodeLookupResult TransientFailure()
+        => new(ExternalBarcodeLookupStatus.TransientFailure);
+}
+
 public interface IBarcodeLookupProvider
 {
     string ProviderName { get; }
     int Priority { get; }
     bool IsEnabled { get; }
     bool RequiresTenantOptIn => false;
-    Task<ExternalBarcodeHit?> LookupAsync(string normalizedBarcode, CancellationToken ct);
+    Task<ExternalBarcodeLookupResult> LookupAsync(string normalizedBarcode, CancellationToken ct);
 }
 
 public sealed record BarcodeLookupResponseDto(

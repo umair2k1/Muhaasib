@@ -416,7 +416,7 @@ public class LocationTypesAndNonShopTests : IAsyncLifetime
             Headers = { Authorization = new AuthenticationHeaderValue("Bearer", token) },
             Content = JsonContent.Create(new { name = "Main Shop", isActive = false })
         });
-        deactivatePendingDestResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        deactivatePendingDestResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await deactivatePendingDestResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
             .Should().Be("branch_pending_transfers");
 

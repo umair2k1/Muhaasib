@@ -32,20 +32,25 @@ import com.muhaasib.app.ocr.OcrExtractionResult
 import com.muhaasib.app.ocr.OcrPreferences
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 
@@ -165,7 +170,17 @@ class InvoiceExtractionViewModel @Inject constructor(
     private val clockProvider: ClockProvider,
 ) : ViewModel() {
 
+    private data class IdempotentActionKey(
+        val fingerprint: String,
+        val key: String,
+    )
+
     private val ocrBridge: InvoiceOcrBridge = InvoiceOcrEngineProvider.create(context)
+    private var lastObservedBranchId: String? = sessionVault.getSession()?.activeBranchId
+    private var createDraftIdempotencyKey: IdempotentActionKey? = null
+    private var saveReviewIdempotencyKey: IdempotentActionKey? = null
+    private var confirmPostIdempotencyKey: IdempotentActionKey? = null
+    private var rejectDraftIdempotencyKey: IdempotentActionKey? = null
 
     private val _uiState = MutableStateFlow(
         InvoiceExtractionUiState(
@@ -196,6 +211,44 @@ class InvoiceExtractionViewModel @Inject constructor(
                     )
                 }
             }
+        }
+        viewModelScope.launch {
+            sessionVault.sessionFlow
+                .map { it?.activeBranchId }
+                .distinctUntilChanged()
+                .collect { branchId ->
+                    if (branchId != lastObservedBranchId) {
+                        lastObservedBranchId = branchId
+                        if (branchId == null) {
+                            _uiState.update {
+                                it.copy(
+                                    drafts = emptyList(),
+                                    activeDraft = null,
+                                    localPreviewOnly = null,
+                                    suppliers = emptyList(),
+                                    step = InvoiceExtractionStep.CAPTURE_OR_DRAFTS,
+                                )
+                            }
+                        } else {
+                            _uiState.update { cur ->
+                                val staleDraft = cur.activeDraft?.branchId != null && cur.activeDraft.branchId != branchId
+                                cur.copy(
+                                    drafts = emptyList(),
+                                    activeDraft = if (staleDraft) null else cur.activeDraft,
+                                    localPreviewOnly = if (staleDraft) null else cur.localPreviewOnly,
+                                    step = if (staleDraft) InvoiceExtractionStep.CAPTURE_OR_DRAFTS else cur.step,
+                                    error = if (staleDraft) null else cur.error,
+                                )
+                            }
+                            if (_uiState.value.isAvailable) {
+                                loadDrafts()
+                                loadSuppliersAndProducts()
+                            } else if (ocrBridge.isModulePresent && _uiState.value.isLocalOcrEnabled) {
+                                refreshAvailabilityAndDrafts()
+                            }
+                        }
+                    }
+                }
         }
         refreshAvailabilityAndDrafts()
     }
@@ -285,8 +338,22 @@ class InvoiceExtractionViewModel @Inject constructor(
     private fun loadSuppliersAndProducts() {
         val gen = sessionVault.currentGeneration()
         viewModelScope.launch {
-            val cached = runCatching { catalogueRepo.observeProducts("").first() }.getOrDefault(emptyList())
-            _uiState.update { it.copy(cachedProducts = cached) }
+            val cached = safeObserveProductsFirst()
+            _uiState.update { cur ->
+                val byId = cached.associateBy { it.id }
+                val backfilledLines = if (cur.activeDraft != null && cached.isNotEmpty()) {
+                    cur.lines.map { line ->
+                        if (!line.isNewProduct && line.productId.isNotBlank() && line.productName.isBlank()) {
+                            byId[line.productId]?.let { p -> line.copy(productName = p.name) } ?: line
+                        } else {
+                            line
+                        }
+                    }
+                } else {
+                    cur.lines
+                }
+                cur.copy(cachedProducts = cached, lines = backfilledLines)
+            }
             when (val supRes = suppliersRepo.listSuppliers(page = 1, pageSize = 100, expectedGeneration = gen)) {
                 is AppResult.Success -> _uiState.update { it.copy(suppliers = supRes.value.items) }
                 is AppResult.Failure -> Unit
@@ -296,7 +363,7 @@ class InvoiceExtractionViewModel @Inject constructor(
 
     fun extractDocument(fileName: String, declaredMimeType: String, bytes: ByteArray) {
         if (!_uiState.value.isAvailable || _uiState.value.isExtracting) return
-        val canonicalMime = declaredMimeType.substringBefore(';').trim().lowercase()
+        val canonicalMime = declaredMimeType.substringBefore(';').trim().lowercase(Locale.ROOT)
         val validationError = ExpenseAttachmentValidator.validate(bytes, canonicalMime)
         if (validationError != null) {
             _uiState.update { it.copy(error = validationError) }
@@ -312,14 +379,16 @@ class InvoiceExtractionViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isExtracting = true, error = null, sourceFileName = fileName) }
             val candidates = buildCatalogueCandidates(gen)
-            val extraction = runCatching {
+            val extraction = try {
                 ocrBridge.extractInvoice(
                     fileBytes = bytes,
                     mimeType = canonicalMime,
                     catalogue = candidates,
                     allowAiFallback = _uiState.value.isAiFallbackEnabled,
                 )
-            }.getOrElse { ex ->
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
                 _uiState.update {
                     it.copy(
                         isExtracting = false,
@@ -362,6 +431,33 @@ class InvoiceExtractionViewModel @Inject constructor(
                 return@launch
             }
 
+            val extractionMeta = buildString {
+                append(branchId).append('|')
+                append(canonicalMime).append('|')
+                append(fileName).append('|')
+                append(extraction.engineName).append('|')
+                append(extraction.engineVersion).append('|')
+                append(extraction.usedAiFallback).append('|')
+                append(extraction.supplierInvoiceNo.orEmpty()).append('|')
+                append(extraction.printedBillTotal?.toPlainString().orEmpty()).append('|')
+                append(extraction.rawOcrText).append('|')
+                extraction.lines.forEach { l ->
+                    append(l.lineNumber).append(':')
+                    append(l.rawDescription).append(':')
+                    append(l.qty?.toPlainString().orEmpty()).append(':')
+                    append(l.purchaseRate?.toPlainString().orEmpty()).append(':')
+                    append(l.lineDiscount?.toPlainString().orEmpty()).append(':')
+                    append(l.gstRate?.toPlainString().orEmpty()).append(':')
+                    append(l.mrp?.toPlainString().orEmpty()).append(':')
+                    append(l.matchedProductId.orEmpty()).append(';')
+                }
+            }
+            val createKeyEntry = resolveIdempotencyKey(
+                current = createDraftIdempotencyKey,
+                fingerprint = sha256BytesHex(bytes, extractionMeta),
+            )
+            createDraftIdempotencyKey = createKeyEntry
+
             when (
                 val uploadRes = extractionRepo.createDraftFromOcr(
                     branchId = branchId,
@@ -369,10 +465,15 @@ class InvoiceExtractionViewModel @Inject constructor(
                     contentType = canonicalMime,
                     fileBytes = bytes,
                     extraction = extraction,
+                    idempotencyKey = createKeyEntry.key,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> {
+                    createDraftIdempotencyKey = null
+                    saveReviewIdempotencyKey = null
+                    confirmPostIdempotencyKey = null
+                    rejectDraftIdempotencyKey = null
                     populateFromDraft(uploadRes.value, extraction.supplierInvoiceNo)
                     _uiState.update { it.copy(isExtracting = false) }
                     _events.tryEmit(InvoiceExtractionEvent.DRAFT_SAVED)
@@ -402,42 +503,124 @@ class InvoiceExtractionViewModel @Inject constructor(
     }
 
     private fun populateFromDraft(draft: PurchaseExtractionDraftDto, fallbackInvoiceNo: String? = null) {
-        val extracted = draft.extractedPayloadJson?.let { raw ->
+        val extracted = draft.extractedPayloadJson?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching {
                 MuhaasibJson.instance.decodeFromString(ExtractedInvoiceJson.serializer(), raw)
             }.getOrNull()
         }
+        val reviewed = draft.reviewedPayloadJson?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching {
+                MuhaasibJson.instance.decodeFromString(ReviewedInvoicePayload.serializer(), raw)
+            }.getOrNull()
+        }
 
-        val invoiceNo = draft.supplierInvoiceNo ?: extracted?.supplierInvoiceNo ?: fallbackInvoiceNo.orEmpty()
-        val classification = extracted?.documentClassification?.takeIf { it in PurchaseDocumentClassifications.all }
-            ?: if (invoiceNo.isNotBlank()) {
-                PurchaseDocumentClassifications.INVOICED
-            } else {
-                PurchaseDocumentClassifications.UNBILLED
+        val extractedByLineNo = extracted?.lines.orEmpty().associateBy { it.lineNumber }
+        val cachedProductsById = _uiState.value.cachedProducts.associateBy { it.id }
+
+        val invoiceNo: String
+        val classification: String
+        val supplierId: String?
+        val supplierName: String
+        val supplierGstin: String
+        val supplierPhone: String
+        val purchaseDate: String
+        val freightText: String
+        val purchaseDiscountText: String
+        val otherAdjustmentsText: String
+        val printedBillTotalText: String
+        val amountPaidText: String
+        val paymentMode: String
+        val duplicateOverrideReason: String
+        val lines: List<ExtractedReviewLineDraft>
+
+        if (reviewed != null) {
+            invoiceNo = reviewed.supplierInvoiceNo.orEmpty()
+            classification = reviewed.documentClassification?.takeIf { it in PurchaseDocumentClassifications.all }
+                ?: if (invoiceNo.isNotBlank()) {
+                    PurchaseDocumentClassifications.INVOICED
+                } else {
+                    PurchaseDocumentClassifications.UNBILLED
+                }
+            supplierId = reviewed.supplierId
+            supplierName = reviewed.supplierName.orEmpty()
+            supplierGstin = reviewed.supplierGstin.orEmpty()
+            supplierPhone = reviewed.supplierPhone.orEmpty()
+            purchaseDate = reviewed.purchaseDate?.takeIf { it.isNotBlank() }
+                ?: draft.purchaseDate ?: extracted?.purchaseDate ?: todayIso()
+            freightText = reviewed.freight?.toPlainString() ?: "0"
+            purchaseDiscountText = reviewed.purchaseDiscount?.toPlainString() ?: "0"
+            otherAdjustmentsText = reviewed.otherAdjustments?.toPlainString() ?: "0"
+            printedBillTotalText = reviewed.printedBillTotal?.toPlainString().orEmpty()
+            amountPaidText = reviewed.amountPaid?.toPlainString() ?: "0"
+            paymentMode = reviewed.paymentMode?.takeIf { it.isNotBlank() } ?: SupplierPaymentModes.CREDIT
+            duplicateOverrideReason = reviewed.duplicateOverrideReason.orEmpty()
+            lines = reviewed.lines.orEmpty().map { rl ->
+                val extLine = rl.sourceLineNumber?.let { extractedByLineNo[it] }
+                val np = rl.newProduct
+                val isNew = np != null
+                val productId = if (isNew) "" else rl.productId.orEmpty()
+                val resolvedProductName = if (isNew) {
+                    ""
+                } else {
+                    cachedProductsById[productId]?.name
+                        ?: extLine?.matchedProductName?.takeIf { extLine.matchedProductId == productId }
+                        ?: ""
+                }
+                val resolvedVariantName = if (isNew) {
+                    null
+                } else {
+                    extLine?.matchedVariantName?.takeIf { extLine.matchedProductVariantId == rl.productVariantId }
+                }
+                ExtractedReviewLineDraft(
+                    sourceLineNumber = rl.sourceLineNumber,
+                    rawDescription = extLine?.rawDescription.orEmpty(),
+                    productId = productId,
+                    productName = resolvedProductName,
+                    productVariantId = if (isNew) null else rl.productVariantId,
+                    variantName = resolvedVariantName,
+                    matchStatus = extLine?.matchStatus ?: if (isNew) "NEW_PRODUCT" else "MATCHED",
+                    matchConfidencePercent = extLine?.matchConfidencePercent ?: 0,
+                    originallyUncertain = extLine?.isUncertain == true,
+                    uncertainMatchAcknowledged = rl.uncertainMatchAcknowledged == true || isNew || (extLine?.isUncertain != true),
+                    qtyText = rl.qty?.stripTrailingZeros()?.toPlainString() ?: "1",
+                    unit = rl.unit ?: np?.unitOfMeasure ?: extLine?.unit ?: "pcs",
+                    purchaseRateText = rl.purchaseRate?.toPlainString() ?: "0",
+                    lineDiscountText = rl.lineDiscount?.toPlainString() ?: "0",
+                    hsnCode = rl.hsnCode ?: np?.hsnCode.orEmpty(),
+                    gstRateText = (rl.gstRate ?: np?.gstRate)?.stripTrailingZeros()?.toPlainString() ?: "0",
+                    isTaxCreditable = rl.isTaxCreditable ?: (classification != PurchaseDocumentClassifications.UNBILLED),
+                    mrpText = np?.mrp?.toPlainString() ?: extLine?.mrp?.toPlainString().orEmpty(),
+                    isNewProduct = isNew,
+                    newProductName = np?.name.orEmpty(),
+                    newProductCategory = np?.category.orEmpty(),
+                    newProductSellPriceText = np?.sellPrice?.toPlainString().orEmpty(),
+                    newProductExchangePriceText = np?.exchangePrice?.toPlainString().orEmpty(),
+                    newProductBarcode = np?.barcode.orEmpty(),
+                )
+            }.ifEmpty {
+                extractedLinesToDrafts(extracted, classification)
             }
-        val lines = extracted?.lines.orEmpty().map { l ->
-            ExtractedReviewLineDraft(
-                sourceLineNumber = l.lineNumber,
-                rawDescription = l.rawDescription.orEmpty(),
-                productId = l.matchedProductId.orEmpty(),
-                productName = l.matchedProductName.orEmpty(),
-                productVariantId = l.matchedProductVariantId,
-                variantName = l.matchedVariantName,
-                matchStatus = l.matchStatus,
-                matchConfidencePercent = l.matchConfidencePercent,
-                originallyUncertain = l.isUncertain,
-                uncertainMatchAcknowledged = !l.isUncertain,
-                qtyText = l.qty?.stripTrailingZeros()?.toPlainString() ?: "1",
-                unit = l.unit ?: "pcs",
-                purchaseRateText = l.purchaseRate?.toPlainString() ?: "0",
-                lineDiscountText = l.lineDiscount?.toPlainString() ?: "0",
-                hsnCode = l.hsnCode.orEmpty(),
-                gstRateText = l.gstRate?.stripTrailingZeros()?.toPlainString() ?: "0",
-                isTaxCreditable = l.isTaxCreditable ?: (classification != PurchaseDocumentClassifications.UNBILLED),
-                mrpText = l.mrp?.toPlainString().orEmpty(),
-            )
-        }.ifEmpty {
-            listOf(ExtractedReviewLineDraft(matchStatus = "UNMATCHED", originallyUncertain = true))
+        } else {
+            invoiceNo = draft.supplierInvoiceNo ?: extracted?.supplierInvoiceNo ?: fallbackInvoiceNo.orEmpty()
+            classification = extracted?.documentClassification?.takeIf { it in PurchaseDocumentClassifications.all }
+                ?: if (invoiceNo.isNotBlank()) {
+                    PurchaseDocumentClassifications.INVOICED
+                } else {
+                    PurchaseDocumentClassifications.UNBILLED
+                }
+            supplierId = null
+            supplierName = draft.supplierName ?: extracted?.supplierName.orEmpty()
+            supplierGstin = extracted?.supplierGstin.orEmpty()
+            supplierPhone = extracted?.supplierPhone.orEmpty()
+            purchaseDate = draft.purchaseDate ?: extracted?.purchaseDate ?: todayIso()
+            freightText = extracted?.freight?.toPlainString() ?: "0"
+            purchaseDiscountText = extracted?.purchaseDiscount?.toPlainString() ?: "0"
+            otherAdjustmentsText = extracted?.otherAdjustments?.toPlainString() ?: "0"
+            printedBillTotalText = extracted?.printedBillTotal?.toPlainString().orEmpty()
+            amountPaidText = "0"
+            paymentMode = SupplierPaymentModes.CREDIT
+            duplicateOverrideReason = ""
+            lines = extractedLinesToDrafts(extracted, classification)
         }
 
         val targetStep = if (draft.status == ExtractionDraftStatuses.REVIEWED_AWAITING_CONFIRMATION) {
@@ -458,22 +641,53 @@ class InvoiceExtractionViewModel @Inject constructor(
                 mathDiscrepancy = extracted?.mathDiscrepancy,
                 usedAiFallback = extracted?.usedAiFallback == true,
                 aiFallbackNote = extracted?.aiFallbackNote,
-                supplierName = draft.supplierName ?: extracted?.supplierName.orEmpty(),
-                supplierGstin = extracted?.supplierGstin.orEmpty(),
-                supplierPhone = extracted?.supplierPhone.orEmpty(),
+                supplierId = supplierId,
+                supplierName = supplierName,
+                supplierGstin = supplierGstin,
+                supplierPhone = supplierPhone,
                 supplierInvoiceNo = invoiceNo,
-                purchaseDate = draft.purchaseDate ?: extracted?.purchaseDate ?: todayIso(),
+                purchaseDate = purchaseDate,
                 documentClassification = classification,
-                freightText = extracted?.freight?.toPlainString() ?: "0",
-                purchaseDiscountText = extracted?.purchaseDiscount?.toPlainString() ?: "0",
-                otherAdjustmentsText = extracted?.otherAdjustments?.toPlainString() ?: "0",
-                printedBillTotalText = extracted?.printedBillTotal?.toPlainString().orEmpty(),
+                freightText = freightText,
+                purchaseDiscountText = purchaseDiscountText,
+                otherAdjustmentsText = otherAdjustmentsText,
+                printedBillTotalText = printedBillTotalText,
+                amountPaidText = amountPaidText,
+                paymentMode = paymentMode,
                 lines = lines,
                 humanConfirmedChecked = false,
-                duplicateOverrideReason = "",
+                duplicateOverrideReason = duplicateOverrideReason,
                 error = null,
             )
         }
+    }
+
+    private fun extractedLinesToDrafts(
+        extracted: ExtractedInvoiceJson?,
+        classification: String,
+    ): List<ExtractedReviewLineDraft> = extracted?.lines.orEmpty().map { l ->
+        ExtractedReviewLineDraft(
+            sourceLineNumber = l.lineNumber,
+            rawDescription = l.rawDescription.orEmpty(),
+            productId = l.matchedProductId.orEmpty(),
+            productName = l.matchedProductName.orEmpty(),
+            productVariantId = l.matchedProductVariantId,
+            variantName = l.matchedVariantName,
+            matchStatus = l.matchStatus,
+            matchConfidencePercent = l.matchConfidencePercent,
+            originallyUncertain = l.isUncertain,
+            uncertainMatchAcknowledged = !l.isUncertain,
+            qtyText = l.qty?.stripTrailingZeros()?.toPlainString() ?: "1",
+            unit = l.unit ?: "pcs",
+            purchaseRateText = l.purchaseRate?.toPlainString() ?: "0",
+            lineDiscountText = l.lineDiscount?.toPlainString() ?: "0",
+            hsnCode = l.hsnCode.orEmpty(),
+            gstRateText = l.gstRate?.stripTrailingZeros()?.toPlainString() ?: "0",
+            isTaxCreditable = l.isTaxCreditable ?: (classification != PurchaseDocumentClassifications.UNBILLED),
+            mrpText = l.mrp?.toPlainString().orEmpty(),
+        )
+    }.ifEmpty {
+        listOf(ExtractedReviewLineDraft(matchStatus = "UNMATCHED", originallyUncertain = true))
     }
 
     fun updateHeader(transform: (InvoiceExtractionUiState) -> InvoiceExtractionUiState) {
@@ -572,14 +786,46 @@ class InvoiceExtractionViewModel @Inject constructor(
         }
 
         val lineInputs = state.lines.mapNotNull { l ->
-            val qty = l.qtyText.trim().toBigDecimalOrNull() ?: return@mapNotNull null
-            val rate = l.purchaseRateText.trim().toBigDecimalOrNull() ?: return@mapNotNull null
-            val discount = l.lineDiscountText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: return@mapNotNull null
-            val gst = l.gstRateText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: return@mapNotNull null
+            val qty = parseStrictDecimal(l.qtyText)?.takeIf { it > BigDecimal.ZERO } ?: return@mapNotNull null
+            val rate = parseStrictDecimal(l.purchaseRateText) ?: return@mapNotNull null
+            val discount = parseStrictDecimal(l.lineDiscountText, allowBlankAsZero = true) ?: return@mapNotNull null
+            val gst = parseStrictDecimal(l.gstRateText, allowBlankAsZero = true)
+                ?.takeIf { it <= BigDecimal("100") }
+                ?: return@mapNotNull null
+            val mrp = if (l.isNewProduct) {
+                l.mrpText.trim().takeIf { it.isNotEmpty() }?.let { raw ->
+                    parseStrictDecimal(raw)?.takeIf { it > BigDecimal.ZERO } ?: return@mapNotNull null
+                }
+            } else {
+                null
+            }
             val newProductInput = if (l.isNewProduct) {
-                val sellPrice = l.newProductSellPriceText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: return@mapNotNull null
-                val mrp = l.mrpText.trim().takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull() ?: return@mapNotNull null }
-                val exchangePrice = l.newProductExchangePriceText.trim().takeIf { it.isNotEmpty() }?.let { it.toBigDecimalOrNull() ?: return@mapNotNull null }
+                val rawSellPrice = l.newProductSellPriceText.trim()
+                if (rawSellPrice.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            error = ApiError(
+                                "invalid_inline_product",
+                                "Enter a valid sell price for every new product line before saving review.",
+                            ),
+                        )
+                    }
+                    return
+                }
+                val sellPrice = parseStrictDecimal(rawSellPrice) ?: run {
+                    _uiState.update {
+                        it.copy(
+                            error = ApiError(
+                                "invalid_inline_product",
+                                "Enter a valid non-negative sell price for every new product line before saving review.",
+                            ),
+                        )
+                    }
+                    return
+                }
+                val exchangePrice = l.newProductExchangePriceText.trim().takeIf { it.isNotEmpty() }?.let {
+                    parseStrictDecimal(it) ?: return@mapNotNull null
+                }
                 ReviewedInvoiceLineInputNewProduct(
                     name = l.newProductName.trim(),
                     category = l.newProductCategory.trim().takeIf { it.isNotEmpty() },
@@ -617,7 +863,33 @@ class InvoiceExtractionViewModel @Inject constructor(
             return
         }
 
-        val amountPaid = state.amountPaidText.trim().ifBlank { "0" }.toBigDecimalOrNull()?.setScale(2, RoundingMode.HALF_UP) ?: BigDecimal.ZERO
+        val amountPaid = parseStrictDecimal(state.amountPaidText, allowBlankAsZero = true)
+            ?.setScale(2, RoundingMode.HALF_UP)
+            ?: run {
+                _uiState.update { it.copy(error = ApiError("invalid_number", "Enter a valid non-negative amount paid.")) }
+                return
+            }
+        val freight = parseStrictDecimal(state.freightText, allowBlankAsZero = true)
+            ?: run {
+                _uiState.update { it.copy(error = ApiError("invalid_number", "Enter a valid non-negative freight amount.")) }
+                return
+            }
+        val purchaseDiscount = parseStrictDecimal(state.purchaseDiscountText, allowBlankAsZero = true)
+            ?: run {
+                _uiState.update { it.copy(error = ApiError("invalid_number", "Enter a valid non-negative purchase discount.")) }
+                return
+            }
+        val otherAdjustments = parseStrictDecimal(state.otherAdjustmentsText, allowBlankAsZero = true, allowNegative = true)
+            ?: run {
+                _uiState.update { it.copy(error = ApiError("invalid_number", "Enter a valid round-off / packing adjustment.")) }
+                return
+            }
+        val printedBillTotal = state.printedBillTotalText.trim().takeIf { it.isNotEmpty() }?.let { raw ->
+            parseStrictDecimal(raw) ?: run {
+                _uiState.update { it.copy(error = ApiError("invalid_number", "Enter a valid non-negative printed bill total.")) }
+                return
+            }
+        }
         val effectiveMode = if (amountPaid > BigDecimal.ZERO && state.paymentMode == SupplierPaymentModes.CREDIT) {
             SupplierPaymentModes.CASH
         } else if (amountPaid == BigDecimal.ZERO) {
@@ -635,10 +907,10 @@ class InvoiceExtractionViewModel @Inject constructor(
             supplierGstin = state.supplierGstin.trim().takeIf { it.isNotEmpty() },
             supplierInvoiceNo = state.supplierInvoiceNo.trim().takeIf { it.isNotEmpty() },
             documentClassification = state.documentClassification,
-            freight = state.freightText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: BigDecimal.ZERO,
-            purchaseDiscount = state.purchaseDiscountText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: BigDecimal.ZERO,
-            otherAdjustments = state.otherAdjustmentsText.trim().ifBlank { "0" }.toBigDecimalOrNull() ?: BigDecimal.ZERO,
-            printedBillTotal = state.printedBillTotalText.trim().takeIf { it.isNotEmpty() }?.toBigDecimalOrNull(),
+            freight = freight,
+            purchaseDiscount = purchaseDiscount,
+            otherAdjustments = otherAdjustments,
+            printedBillTotal = printedBillTotal,
             amountPaid = amountPaid,
             paymentMode = effectiveMode,
             duplicateOverrideReason = state.duplicateOverrideReason.trim().takeIf { it.isNotEmpty() },
@@ -647,6 +919,12 @@ class InvoiceExtractionViewModel @Inject constructor(
         val draftId = draft.id ?: return
         val draftRowVersion = draft.rowVersion ?: 0
         val gen = sessionVault.currentGeneration()
+        val reviewJson = MuhaasibJson.instance.encodeToString(ReviewedInvoicePayload.serializer(), reviewedPayload)
+        val reviewKeyEntry = resolveIdempotencyKey(
+            current = saveReviewIdempotencyKey,
+            fingerprint = sha256Hex("$draftId|$draftRowVersion|$reviewJson"),
+        )
+        saveReviewIdempotencyKey = reviewKeyEntry
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, error = null) }
             when (
@@ -654,10 +932,13 @@ class InvoiceExtractionViewModel @Inject constructor(
                     draftId = draftId,
                     expectedRowVersion = draftRowVersion,
                     reviewed = reviewedPayload,
+                    idempotencyKey = reviewKeyEntry.key,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> {
+                    saveReviewIdempotencyKey = null
+                    confirmPostIdempotencyKey = null
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
@@ -687,6 +968,12 @@ class InvoiceExtractionViewModel @Inject constructor(
         val draftRowVersion = draft.rowVersion ?: 0
         val draftLineCount = draft.lineCount ?: 0
         val gen = sessionVault.currentGeneration()
+        val confirmFp = sha256Hex(
+            "$draftId|$draftRowVersion|$draftLineCount|${total.toPlainString()}|" +
+                "${state.duplicateOverrideReason.trim()}|${state.humanConfirmedChecked}|${draft.branchId.orEmpty()}",
+        )
+        val confirmKeyEntry = resolveIdempotencyKey(confirmPostIdempotencyKey, confirmFp)
+        confirmPostIdempotencyKey = confirmKeyEntry
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, error = null) }
             when (
@@ -698,10 +985,14 @@ class InvoiceExtractionViewModel @Inject constructor(
                     confirmedTotalAmount = total,
                     duplicateOverrideReason = state.duplicateOverrideReason,
                     branchId = draft.branchId,
+                    idempotencyKey = confirmKeyEntry.key,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> {
+                    confirmPostIdempotencyKey = null
+                    saveReviewIdempotencyKey = null
+                    rejectDraftIdempotencyKey = null
                     catalogueRepo.syncProducts()
                     draft.branchId?.takeIf { it.isNotBlank() }?.let { branch ->
                         catalogueRepo.syncBranchInventory(branch)
@@ -743,6 +1034,11 @@ class InvoiceExtractionViewModel @Inject constructor(
         val draft = state.activeDraft ?: return
         val draftId = draft.id ?: return
         val gen = sessionVault.currentGeneration()
+        val rejectKeyEntry = resolveIdempotencyKey(
+            current = rejectDraftIdempotencyKey,
+            fingerprint = sha256Hex("$draftId|${draft.rowVersion ?: ""}|${state.rejectReasonText.trim()}"),
+        )
+        rejectDraftIdempotencyKey = rejectKeyEntry
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmitting = true, error = null) }
             when (
@@ -750,10 +1046,14 @@ class InvoiceExtractionViewModel @Inject constructor(
                     draftId = draftId,
                     reason = state.rejectReasonText,
                     expectedRowVersion = draft.rowVersion,
+                    idempotencyKey = rejectKeyEntry.key,
                     expectedGeneration = gen,
                 )
             ) {
                 is AppResult.Success -> {
+                    rejectDraftIdempotencyKey = null
+                    saveReviewIdempotencyKey = null
+                    confirmPostIdempotencyKey = null
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
@@ -777,8 +1077,20 @@ class InvoiceExtractionViewModel @Inject constructor(
         _uiState.update { it.copy(error = null) }
     }
 
+    fun reportError(error: ApiError) {
+        _uiState.update { it.copy(error = error) }
+    }
+
+    private suspend fun safeObserveProductsFirst(): List<ProductCacheEntity> = try {
+        catalogueRepo.observeProducts("").first()
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        emptyList()
+    }
+
     private suspend fun buildCatalogueCandidates(gen: Long): List<OcrCatalogueItem> {
-        val products = runCatching { catalogueRepo.observeProducts("").first() }.getOrDefault(emptyList())
+        val products = safeObserveProductsFirst()
         val barcodesByProduct = mutableMapOf<String, MutableList<String>>()
         if (networkMonitor.isOnline.value) {
             when (val bcRes = suppliersRepo.listAllProductBarcodes(expectedGeneration = gen)) {
@@ -828,6 +1140,42 @@ class InvoiceExtractionViewModel @Inject constructor(
             isTaxCreditable = l.isTaxCreditable,
             mrpText = l.mrp?.toPlainString().orEmpty(),
         )
+
+    private fun parseStrictDecimal(
+        raw: String,
+        allowBlankAsZero: Boolean = false,
+        allowNegative: Boolean = false,
+    ): BigDecimal? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return if (allowBlankAsZero) BigDecimal.ZERO else null
+        val parsed = trimmed.toBigDecimalOrNull() ?: return null
+        if (!allowNegative && parsed < BigDecimal.ZERO) return null
+        return parsed
+    }
+
+    private fun resolveIdempotencyKey(
+        current: IdempotentActionKey?,
+        fingerprint: String,
+    ): IdempotentActionKey =
+        if (current != null && current.fingerprint == fingerprint) {
+            current
+        } else {
+            IdempotentActionKey(fingerprint = fingerprint, key = UUID.randomUUID().toString())
+        }
+
+    private fun sha256Hex(value: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun sha256BytesHex(bytes: ByteArray, meta: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(bytes)
+        digest.update(0)
+        digest.update(meta.toByteArray(Charsets.UTF_8))
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     private fun todayIso(): String =
         Instant.ofEpochMilli(clockProvider.nowEpochMs())

@@ -100,6 +100,7 @@ public class Gstr1ExportTests : IAsyncLifetime
         db.Branches.Add(branchC);
 
         db.UserRoleAssignments.Add(UserRoleAssignment.Create(_userId, _roleId, _branchAId));
+        db.RolePermissions.Add(RolePermission.Create(_roleId, PermissionCatalog.ReportsProfitView));
         db.UserBranches.Add(UserBranch.Create(_userId, _branchAId, isDefault: true));
         db.UserBranches.Add(UserBranch.Create(_userId, _branchBId, isDefault: false));
         db.UserBranches.Add(UserBranch.Create(_userId, _branchCId, isDefault: false));
