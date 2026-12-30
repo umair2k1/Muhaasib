@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Muhaasib.Application.Abstractions;
 using Muhaasib.Application.Devices;
 using Muhaasib.Application.Devices.ApproveDevice;
+using Muhaasib.Application.Devices.DeleteDevice;
 using Muhaasib.Application.Devices.EnrollDevice;
 using Muhaasib.Application.Devices.GetDevices;
 using Muhaasib.Application.Devices.RejectDevice;
@@ -80,6 +81,18 @@ public class DevicesController : ControllerBase
     [ProducesResponseType(typeof(DeviceDto), StatusCodes.Status200OK)]
     public async Task<ActionResult<DeviceDto>> Revoke(Guid id, [FromBody] DeviceDecisionReasonBody? body, CancellationToken ct)
         => Ok(await _mediator.Send(new RevokeDeviceCommand(id, body?.Reason, body?.ExpectedRowVersion), ct));
+
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> Delete(
+        Guid id,
+        [FromQuery] uint? expectedRowVersion = null,
+        [FromQuery] string? reason = null,
+        CancellationToken ct = default)
+    {
+        await _mediator.Send(new DeleteDeviceCommand(id, expectedRowVersion, reason), ct);
+        return NoContent();
+    }
 }
 
 public record EnrollDeviceBody(

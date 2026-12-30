@@ -2113,4 +2113,10 @@
     <string name="ocr_offline_preview_heading">ऑफ़लाइन OCR पूर्वावलोकन (अभी सहेजा नहीं गया)</string>
     <string name="ocr_offline_preview_line_meta">मात्रा %1$s %2$s • दर %3$s • GST %4$s%%</string>
     <string name="ocr_disabled_message">सेटिंग्स में इनवॉइस OCR बंद है।</string>
+    <string name="customer_account_loading">ग्राहक खाता लोड हो रहा है…</string>
+    <string name="customer_account_cached_due_hint">अंतिम सिंक किया गया बकाया — नवीनतम खाता और बिल लाए जा रहे हैं…</string>
+    <string name="device_delete">हटाएँ</string>
+    <string name="device_delete_confirm_title">डिवाइस रिकॉर्ड हटाएँ?</string>
+    <string name="device_delete_confirm_message">%1$s (%2$s) को डिवाइस प्रबंधन से हटाएँ? ऑडिट इतिहास सुरक्षित रहेगा।</string>
+    <string name="device_delete_revoked_warning">यह डिवाइस अभी रद्द है। इसे हटाने से इस डिवाइस ID का स्थायी ब्लॉक हट जाएगा — दोबारा जुड़ने पर यह लंबित सूची में आएगा और मालिक की मंज़ूरी आवश्यक होगी।</string>
 </resources>

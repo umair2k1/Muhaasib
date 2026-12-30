@@ -241,6 +241,18 @@ public class Device
         RevocationReason = NormalizeReason(reason);
     }
 
+    public void EnsureCanDelete(Guid actorUserId, string? actorDeviceId)
+    {
+        if (actorUserId == Guid.Empty)
+            throw new ArgumentException("ActorUserId is required.", nameof(actorUserId));
+        if (string.IsNullOrWhiteSpace(actorDeviceId))
+            throw new DomainValidationException("device_id_required", "A non-empty device identifier is required to delete a device.");
+        if (string.Equals(actorDeviceId.Trim(), DeviceId, StringComparison.Ordinal))
+            throw new DomainValidationException("cannot_delete_current_device", "Cannot delete the device currently making this request.");
+        if (Status == DeviceStatus.Approved)
+            throw new DomainValidationException("cannot_delete_approved_device", "Approved devices must be revoked before they can be deleted.");
+    }
+
     private void EnsureCanDecidePending(Guid actorUserId, string? actorDeviceId)
     {
         if (actorUserId == Guid.Empty)

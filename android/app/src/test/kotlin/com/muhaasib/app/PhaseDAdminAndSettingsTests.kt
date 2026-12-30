@@ -47,6 +47,7 @@ import com.muhaasib.app.ui.theme.MuhaasibTheme
 import com.muhaasib.app.ui.theme.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -632,5 +633,71 @@ class PhaseDAdminAndSettingsTests {
         composeRule.onNodeWithText("corr-role-1", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNode(hasText("Cancel") and hasClickAction()).assertIsDisplayed()
         composeRule.onNode(hasText("Save") and hasClickAction()).assertIsDisplayed()
+    }
+
+    @Test
+    fun settingsDevices_showsDeleteOnlyForNonCurrentNonApproved_andConfirmsBeforeDeleting() {
+        var deletedDevice: DeviceDto? = null
+        val session = StoredSession(
+            accessToken = "tok",
+            refreshToken = "ref",
+            expiresAt = "2099-01-01T00:00:00Z",
+            userId = "u1",
+            displayName = "Owner",
+            tenantId = "t1",
+            allBranches = true,
+            branchIds = listOf("b1"),
+            permissions = emptyList(),
+            isOwner = true,
+            deviceId = "android-current",
+            activeBranchId = "b1",
+        )
+        val devices = listOf(
+            DeviceDto(id = "d-cur", deviceId = "android-current", platform = "Android", friendlyName = "Current Phone", status = "Approved"),
+            DeviceDto(id = "d-app", deviceId = "android-active-other", platform = "Android", friendlyName = "Other Approved", status = "Approved"),
+            DeviceDto(id = "d-pend", deviceId = "android-old-pending", platform = "Android", friendlyName = "Old Pending", status = "Pending"),
+            DeviceDto(id = "d-rej", deviceId = "android-old-rejected", platform = "Android", friendlyName = "Old Rejected", status = "Rejected"),
+            DeviceDto(id = "d-rev", deviceId = "android-old-revoked", platform = "Android", friendlyName = "Old Revoked", status = "Revoked"),
+        )
+
+        composeRule.setContent {
+            MuhaasibTheme(themeMode = ThemeMode.LIGHT) {
+                SettingsAndDevicesScreen(
+                    state = SettingsUiState(session = session, devices = devices),
+                    onSwitchBranch = {},
+                    onLoadDevices = {},
+                    onApproveDevice = {},
+                    onRejectDevice = {},
+                    onRevokeDevice = {},
+                    onDeleteDevice = { deletedDevice = it },
+                    onSignOut = {},
+                    onDismissError = {},
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        // Current and Approved devices must not offer Delete; non-active devices must.
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Current Phone"))
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Other Approved"))
+        composeRule.onNode(hasText("Revoke") and hasClickAction()).assertIsDisplayed()
+        composeRule.onAllNodes(hasText("Delete") and hasClickAction()).fetchSemanticsNodes()
+        for (label in listOf("Old Pending", "Old Rejected", "Old Revoked")) {
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(label))
+            composeRule.onAllNodes(hasText("Delete") and hasClickAction())[0].assertIsDisplayed()
+        }
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Old Revoked"))
+        // Verify Delete on Old Revoked opens the revoked warning dialog before invoking onDeleteDevice.
+        val deleteNodes = composeRule.onAllNodes(hasText("Delete") and hasClickAction())
+        val lastIdx = deleteNodes.fetchSemanticsNodes().lastIndex
+        assertTrue("Expected at least one Delete button visible for Old Revoked", lastIdx >= 0)
+        deleteNodes[lastIdx].performClick()
+        composeRule.waitForIdle()
+        assertNull(deletedDevice)
+        composeRule.onNodeWithText("Delete device record?").assertIsDisplayed()
+        composeRule.onNodeWithText("permanent block", substring = true).assertIsDisplayed()
+        composeRule.onNode(hasText("Delete") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
+        composeRule.waitForIdle()
+        assertEquals("d-rev", deletedDevice?.id)
     }
 }

@@ -65,6 +65,7 @@ import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.InitialsAvatar
 import com.muhaasib.app.ui.components.KpiCard
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLoadingIndicator
 import com.muhaasib.app.ui.components.RootFabSpec
 import com.muhaasib.app.ui.components.ScreenFabContainer
 import com.muhaasib.app.ui.components.StatusPill
@@ -582,6 +583,9 @@ fun CustomersScreen(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
+                                        if (state.isLoadingAccount && state.openingCustomerId == customer.id) {
+                                            MuhaasibLoadingIndicator(size = 20.dp)
+                                        }
                                         if (hasDue) {
                                             StatusPill(
                                                 text = stringResource(
@@ -619,7 +623,14 @@ fun CustomersScreen(
     }
 
     val account = state.selectedAccount
-    if (account != null) {
+    if (account == null && state.isLoadingAccount && state.openingCustomerId != null) {
+        val cachedOpening = state.openingCustomer
+            ?: state.customers.firstOrNull { it.id == state.openingCustomerId }
+        CustomerAccountLoadingDialog(
+            customer = cachedOpening,
+            onClose = onCloseCustomerAccount,
+        )
+    } else if (account != null) {
         val customerId = account.detail.id.orEmpty()
         val saleId = paymentTargetSaleId
         if (saleId == null) {

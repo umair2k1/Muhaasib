@@ -2113,4 +2113,10 @@
     <string name="ocr_offline_preview_heading">Offline OCR Preview (not saved yet)</string>
     <string name="ocr_offline_preview_line_meta">Qty %1$s %2$s • Rate %3$s • GST %4$s%%</string>
     <string name="ocr_disabled_message">Invoice OCR is disabled in Settings.</string>
+    <string name="customer_account_loading">Loading customer account…</string>
+    <string name="customer_account_cached_due_hint">Last synced balance — fetching latest ledger and bills…</string>
+    <string name="device_delete">Delete</string>
+    <string name="device_delete_confirm_title">Delete device record?</string>
+    <string name="device_delete_confirm_message">Remove %1$s (%2$s) from Device Management? Audit history will be preserved.</string>
+    <string name="device_delete_revoked_warning">This device is currently revoked. Deleting it removes the permanent block for this device ID — if it connects again, it will enter Pending and still require owner approval.</string>
 </resources>

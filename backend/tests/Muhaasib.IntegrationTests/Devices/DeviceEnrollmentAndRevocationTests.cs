@@ -611,4 +611,143 @@ public class DeviceEnrollmentAndRevocationTests : IAsyncLifetime
         var (bootstrappedOwnerToken, _, _) = await LoginSuccessAsync(OwnerEmail, _ownerPassword, sharedBrowserId, "Shared Counter PC", "Web");
         bootstrappedOwnerToken.Should().NotBeNullOrWhiteSpace();
     }
+
+    [Fact]
+    public async Task DeleteDevice_EnforcesLifecycleAndOwnerRules_AuditsDeletion_AndReEnrollmentRequiresApproval()
+    {
+        var (ownerToken, _, _) = await LoginSuccessAsync(OwnerEmail, _ownerPassword, OwnerDeviceId);
+
+        const string pendingId = "android-stale-pending";
+        const string rejectedId = "android-stale-rejected";
+        const string revokedId = "android-stale-revoked";
+        const string activeWorkerId = "android-active-worker";
+
+        // Seed Pending, Rejected, Revoked, and Approved worker devices directly to stay under the login rate limit.
+        var seedOpts = new DbContextOptionsBuilder<MuhaasibDbContext>()
+            .UseNpgsql(_fixture.OwnerConnectionString)
+            .Options;
+        Guid strayRefreshTokenId;
+        await using (var seedDb = new MuhaasibDbContext(seedOpts, new NullAccessScope()))
+        {
+            var now = TimeProvider.System.GetUtcNow();
+            var pendingEntity = Device.RequestEnrollment(_tenantId, pendingId, "Old Pending", DevicePlatform.Android, _workerUserId, now.AddHours(-4));
+            var rejectedEntity = Device.RequestEnrollment(_tenantId, rejectedId, "Old Rejected", DevicePlatform.Android, _workerUserId, now.AddHours(-3));
+            rejectedEntity.Reject(_ownerUserId, OwnerDeviceId, now.AddHours(-2), "Duplicate");
+            var revokedEntity = Device.CreateApprovedBootstrap(_tenantId, revokedId, "Old Revoked", DevicePlatform.Android, _ownerUserId, now.AddHours(-2));
+            revokedEntity.Revoke(_ownerUserId, OwnerDeviceId, now.AddHours(-1), "Reinstalled app");
+            var activeWorkerEntity = Device.CreateApprovedBootstrap(_tenantId, activeWorkerId, "Active Worker", DevicePlatform.Android, _ownerUserId, now.AddMinutes(-30));
+
+            seedDb.Devices.AddRange(pendingEntity, rejectedEntity, revokedEntity, activeWorkerEntity);
+
+            var strayRaw = RefreshTokenFormat.Compose(_tenantId, new byte[32]);
+            var strayToken = RefreshToken.IssueNew(
+                _workerUserId, RefreshTokenFormat.Hash(strayRaw), Guid.NewGuid(), now.AddDays(7), now, deviceId: revokedId);
+            strayRefreshTokenId = strayToken.Id;
+            seedDb.RefreshTokens.Add(strayToken);
+
+            await seedDb.SaveChangesAsync();
+        }
+
+        async Task<List<DeviceDto>> ListAllAsync()
+        {
+            var req = new HttpRequestMessage(HttpMethod.Get, "/api/devices");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+            req.Headers.Add("X-Device-Id", OwnerDeviceId);
+            return (await (await _client.SendAsync(req)).Content.ReadFromJsonAsync<List<DeviceDto>>())!;
+        }
+
+        var devices = await ListAllAsync();
+        var ownerDevice = devices.Single(d => d.DeviceId == OwnerDeviceId);
+        var pendingDevice = devices.Single(d => d.DeviceId == pendingId);
+        var rejectedDevice = devices.Single(d => d.DeviceId == rejectedId);
+        var revokedDevice = devices.Single(d => d.DeviceId == revokedId);
+        var activeWorkerDevice = devices.Single(d => d.DeviceId == activeWorkerId);
+
+        var (workerToken, _, _) = await LoginSuccessAsync(WorkerEmail, WorkerPassword, activeWorkerId);
+
+        // Non-owner cannot delete devices (403)
+        var workerDeleteReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/devices/{pendingDevice.Id}");
+        workerDeleteReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", workerToken);
+        workerDeleteReq.Headers.Add("X-Device-Id", activeWorkerId);
+        (await _client.SendAsync(workerDeleteReq)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // Offline delete is blocked (422)
+        var offlineDeleteReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/devices/{pendingDevice.Id}");
+        offlineDeleteReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        offlineDeleteReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        offlineDeleteReq.Headers.Add("X-Offline-Sync", "true");
+        var offlineDeleteResp = await _client.SendAsync(offlineDeleteReq);
+        offlineDeleteResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await offlineDeleteResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("offline_approval_not_allowed");
+
+        // Cannot delete current device (422)
+        var deleteSelfReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/devices/{ownerDevice.Id}");
+        deleteSelfReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        deleteSelfReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        var deleteSelfResp = await _client.SendAsync(deleteSelfReq);
+        deleteSelfResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await deleteSelfResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("cannot_delete_current_device");
+
+        // Cannot delete Approved device directly (422)
+        var deleteApprovedReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/devices/{activeWorkerDevice.Id}");
+        deleteApprovedReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        deleteApprovedReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        var deleteApprovedResp = await _client.SendAsync(deleteApprovedReq);
+        deleteApprovedResp.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await deleteApprovedResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("cannot_delete_approved_device");
+
+        // Stale row version returns 409
+        var staleDeleteReq = new HttpRequestMessage(HttpMethod.Delete, $"/api/devices/{pendingDevice.Id}?expectedRowVersion={pendingDevice.RowVersion + 999}");
+        staleDeleteReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+        staleDeleteReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+        var staleDeleteResp = await _client.SendAsync(staleDeleteReq);
+        staleDeleteResp.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await staleDeleteResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("device_stale_state");
+
+        // Delete Pending, Rejected, and Revoked succeeds (204)
+        foreach (var target in new[] { pendingDevice, rejectedDevice, revokedDevice })
+        {
+            var deleteReq = new HttpRequestMessage(
+                HttpMethod.Delete,
+                $"/api/devices/{target.Id}?expectedRowVersion={target.RowVersion}&reason=Cleanup%20duplicate");
+            deleteReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", ownerToken);
+            deleteReq.Headers.Add("X-Device-Id", OwnerDeviceId);
+            var resp = await _client.SendAsync(deleteReq);
+            resp.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        }
+
+        // Verify removed from list, stray refresh token revoked, and audited in immutable audit_log
+        var remaining = await ListAllAsync();
+        remaining.Select(d => d.DeviceId).Should().BeEquivalentTo(new[] { OwnerDeviceId, activeWorkerId });
+
+        await using (var verifyDb = new MuhaasibDbContext(seedOpts, new NullAccessScope()))
+        {
+            var strayRevoked = await verifyDb.RefreshTokens.IgnoreQueryFilters()
+                .Where(rt => rt.Id == strayRefreshTokenId)
+                .Select(rt => rt.IsRevoked)
+                .FirstAsync();
+            strayRevoked.Should().BeTrue();
+
+            var deletedAudits = await verifyDb.AuditLogEntries.IgnoreQueryFilters()
+                .Where(a => a.TenantId == _tenantId && a.Action == "device.deleted")
+                .Select(a => a.EntityId)
+                .ToListAsync();
+            deletedAudits.Should().Contain(new[]
+            {
+                pendingDevice.Id.ToString(),
+                rejectedDevice.Id.ToString(),
+                revokedDevice.Id.ToString()
+            });
+        }
+
+        // Re-login from deleted revokedId lands in Pending (still requires owner approval, never auto-approved)
+        var reEnrollResp = await PostLoginRawAsync(WorkerEmail, WorkerPassword, revokedId, "Reinstalled", "Android");
+        reEnrollResp.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await reEnrollResp.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()
+            .Should().Be("device_pending_approval");
+    }
 }

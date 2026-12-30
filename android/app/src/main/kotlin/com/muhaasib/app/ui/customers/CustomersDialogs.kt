@@ -43,12 +43,15 @@ import androidx.compose.ui.window.DialogProperties
 import com.muhaasib.app.R
 import com.muhaasib.app.api.generated.models.CustomerUdhaariDto
 import com.muhaasib.app.core.network.ApiError
+import com.muhaasib.app.data.local.CustomerCacheEntity
 import com.muhaasib.app.data.repository.CustomerUdhaariTypes
 import com.muhaasib.app.ui.components.CurrencyText
 import com.muhaasib.app.ui.components.Formatters
 import com.muhaasib.app.ui.components.InitialsAvatar
 import com.muhaasib.app.ui.components.MuhaasibDateFormatters
+import com.muhaasib.app.ui.components.MuhaasibLinearLoadingIndicator
 import com.muhaasib.app.ui.components.PendingPaymentDraft
+import com.muhaasib.app.ui.components.SkeletonListPlaceholder
 import com.muhaasib.app.ui.components.StatusPill
 import com.muhaasib.app.ui.components.StatusTone
 import com.muhaasib.app.ui.components.rememberActiveLocale
@@ -58,6 +61,89 @@ import com.muhaasib.app.ui.theme.withTabularNumerals
 import java.math.BigDecimal
 import java.time.LocalDate
 import java.time.ZoneId
+
+@Composable
+internal fun CustomerAccountLoadingDialog(
+    customer: CustomerCacheEntity?,
+    onClose: () -> Unit,
+) {
+    val displayName = customer?.name?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.customer_detail_title)
+    val cachedBalance = customer?.currentCreditBalance
+
+    AlertDialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .fillMaxWidth(0.95f)
+            .widthIn(max = 560.dp),
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                InitialsAvatar(name = displayName, size = 44.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    customer?.phone?.takeIf { it.isNotBlank() }?.let { phone ->
+                        Text(
+                            text = phone,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                MuhaasibLinearLoadingIndicator()
+                Text(
+                    text = stringResource(R.string.customer_account_loading),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (cachedBalance != null) {
+                    Surface(
+                        shape = MaterialTheme.shapes.large,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.customer_consolidated_due,
+                                    Formatters.currency(cachedBalance),
+                                ),
+                                style = MaterialTheme.typography.titleMedium.withTabularNumerals(),
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = stringResource(R.string.customer_account_cached_due_hint),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                SkeletonListPlaceholder(rowCount = 3)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onClose) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -135,6 +221,9 @@ internal fun CustomerAccountDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item(key = "summary-hero") {
+                    if (isLoadingAccount) {
+                        MuhaasibLinearLoadingIndicator(modifier = Modifier.padding(bottom = 8.dp))
+                    }
                     Surface(
                         shape = MaterialTheme.shapes.large,
                         color = if (consolidatedDue > BigDecimal.ZERO) {

@@ -2885,4 +2885,161 @@ class ViewModelsEndToEndTests {
         assertEquals(AppLocale.URDU, savedState.activeLocale)
         assertEquals(AppLocale.URDU, localePrefs.storedLocaleForUser("u-owner"))
     }
+
+    @Test
+    fun customersViewModel_openCustomerAccount_setsOpeningStateImmediatelyAndFetchesConcurrently() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-owner",
+                refreshToken = "ref-owner",
+                expiresAt = "2099-01-01T00:00:00Z",
+                userId = "u-owner",
+                displayName = "Owner",
+                tenantId = "t1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = emptyList(),
+                isOwner = true,
+                deviceId = "dev-owner",
+                activeBranchId = "shop-1",
+                serverBaseUrl = server.url("/").toString(),
+            ),
+        )
+        // Use 5 concurrent calls for the barrier to match OkHttp's default maxRequestsPerHost=5.
+        val gate = java.util.concurrent.CountDownLatch(5)
+        val startedPaths = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        val concurrentBatchReached = CompletableDeferred<Unit>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.requestUrl?.encodedPath.orEmpty()
+                if (path.startsWith("/api/customers/c1")) {
+                    startedPaths.add(path)
+                    gate.countDown()
+                    if (gate.count == 0L) concurrentBatchReached.complete(Unit)
+                    gate.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                }
+                return when (path) {
+                    "/api/customers" -> MockResponse().setResponseCode(200).setBody(
+                        """{"items":[{"id":"c1","name":"Ali","phone":"999","totalPurchases":500,"currentCreditBalance":300}],"totalCount":1,"page":1,"pageSize":100}""",
+                    )
+                    "/api/customers/c1" -> MockResponse().setResponseCode(200).setBody(
+                        """{"id":"c1","name":"Ali","phone":"999","creditLimit":1000,"currentCreditBalance":300,"branchBalances":[]}""",
+                    )
+                    "/api/customers/c1/credit-balance" -> MockResponse().setResponseCode(200).setBody(
+                        """{"customerId":"c1","consolidatedBalance":300,"branchBalances":[]}""",
+                    )
+                    "/api/customers/c1/balance-summary" -> MockResponse().setResponseCode(200).setBody(
+                        """{"customerId":"c1","netOutstanding":300}""",
+                    )
+                    "/api/customers/c1/sales",
+                    "/api/customers/c1/ledger",
+                    "/api/customers/c1/payment-reminders",
+                    "/api/customers/c1/udhaari" -> MockResponse().setResponseCode(200).setBody(
+                        """{"items":[],"totalCount":0,"page":1,"pageSize":50}""",
+                    )
+                    "/api/customers/c1/payments" -> MockResponse().setResponseCode(200).setBody(
+                        """{"customerId":"c1","totalUnallocated":0,"payments":{"items":[],"totalCount":0,"page":1,"pageSize":50}}""",
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val custVm = track(
+            CustomersViewModel(
+                authRepo,
+                customerRepo,
+                salesRepo,
+                paymentCoordinator,
+                networkMonitor,
+                outboxRepo,
+                syncScheduler,
+                com.muhaasib.app.data.repository.CashRepository(apiProvider),
+            ),
+        )
+        custVm.uiState.awaitState { !it.isSyncing && it.lastSyncedMs != null && it.customers.isNotEmpty() }
+
+        custVm.openCustomerAccount("c1")
+        val loadingState = custVm.uiState.awaitState { it.isLoadingAccount && it.openingCustomerId == "c1" }
+        assertEquals("c1", loadingState.openingCustomerId)
+        assertNull(loadingState.selectedAccount)
+
+        withTimeout(5_000) { concurrentBatchReached.await() }
+        val loaded = custVm.uiState.awaitState { !it.isLoadingAccount && it.selectedAccount?.detail?.id == "c1" }
+        assertNull(loaded.openingCustomerId)
+        assertNull(loaded.openingCustomer)
+        assertEquals(8, startedPaths.size)
+    }
+
+    @Test
+    fun settingsViewModel_deleteDevice_sendsDeleteWithRowVersionAndReloadsList() = runBlocking {
+        sessionVault.saveNewSession(
+            StoredSession(
+                accessToken = "tok-owner",
+                refreshToken = "ref-owner",
+                expiresAt = "2099-01-01T00:00:00Z",
+                userId = "u-owner",
+                displayName = "Owner",
+                tenantId = "t1",
+                allBranches = true,
+                branchIds = listOf("shop-1"),
+                permissions = emptyList(),
+                isOwner = true,
+                deviceId = "dev-owner",
+                activeBranchId = "shop-1",
+                serverBaseUrl = server.url("/").toString(),
+            ),
+        )
+        var deletedPath: String? = null
+        var deletedMethod: String? = null
+        var deletedRowVersion: String? = null
+        var deviceDeleted = false
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val url = request.requestUrl!!
+                val path = url.encodedPath
+                return when {
+                    path == "/api/devices" && request.method == "GET" -> {
+                        val body = if (deviceDeleted) {
+                            """[{"id":"d1","deviceId":"dev-owner","friendlyName":"Owner","platform":"Android","status":"Approved","rowVersion":1}]"""
+                        } else {
+                            """[
+                                {"id":"d1","deviceId":"dev-owner","friendlyName":"Owner","platform":"Android","status":"Approved","rowVersion":1},
+                                {"id":"d2","deviceId":"dev-old","friendlyName":"Old Phone","platform":"Android","status":"Revoked","rowVersion":7}
+                            ]"""
+                        }
+                        MockResponse().setResponseCode(200).setBody(body)
+                    }
+                    path == "/api/devices/d2" && request.method == "DELETE" -> {
+                        deletedMethod = request.method
+                        deletedPath = path
+                        deletedRowVersion = url.queryParameter("expectedRowVersion")
+                        deviceDeleted = true
+                        MockResponse().setResponseCode(204)
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val settingsVm = track(
+            SettingsViewModel(
+                authRepo,
+                deviceRepo,
+                BusinessSettingsRepository(apiProvider, authRepo),
+                databaseKeyManager,
+                com.muhaasib.app.core.printing.PrinterPreferences(context),
+                com.muhaasib.app.ocr.OcrPreferences(context),
+            ),
+        )
+        val initial = settingsVm.uiState.awaitState { !it.isLoadingDevices && it.devices.size == 2 }
+        val target = initial.devices.first { it.id == "d2" }
+
+        settingsVm.deleteDevice(target)
+        val after = settingsVm.uiState.awaitState { !it.isLoadingDevices && it.devices.size == 1 }
+        assertEquals("DELETE", deletedMethod)
+        assertEquals("/api/devices/d2", deletedPath)
+        assertEquals("7", deletedRowVersion)
+        assertEquals(listOf("d1"), after.devices.map { it.id })
+    }
 }

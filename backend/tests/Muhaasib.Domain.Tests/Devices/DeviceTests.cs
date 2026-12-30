@@ -234,4 +234,36 @@ public class DeviceTests
         repeat.Should().Throw<DomainValidationException>()
             .Where(e => e.Code == "device_not_pending");
     }
+
+    [Fact]
+    public void EnsureCanDelete_RejectsCurrentAndApproved_AndAllowsNonActiveDevices()
+    {
+        var ownerId = Guid.NewGuid();
+        var pending = Device.RequestEnrollment(
+            Guid.NewGuid(), "android-pending-1", "Pending", DevicePlatform.Android, ownerId, BaseTime);
+        var approved = Device.CreateApprovedBootstrap(
+            Guid.NewGuid(), "android-approved-1", "Approved", DevicePlatform.Android, ownerId, BaseTime);
+        var rejected = Device.RequestEnrollment(
+            Guid.NewGuid(), "android-rejected-1", "Rejected", DevicePlatform.Android, ownerId, BaseTime);
+        rejected.Reject(ownerId, "web-owner-01", BaseTime.AddMinutes(1), "Stale");
+        var revoked = Device.CreateApprovedBootstrap(
+            Guid.NewGuid(), "android-revoked-1", "Revoked", DevicePlatform.Android, ownerId, BaseTime);
+        revoked.Revoke(ownerId, "web-owner-01", BaseTime.AddMinutes(1), "Replaced");
+
+        var missingActorDevice = () => revoked.EnsureCanDelete(ownerId, " ");
+        missingActorDevice.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "device_id_required");
+
+        var deleteSelf = () => approved.EnsureCanDelete(ownerId, "android-approved-1");
+        deleteSelf.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "cannot_delete_current_device");
+
+        var deleteApproved = () => approved.EnsureCanDelete(ownerId, "web-owner-01");
+        deleteApproved.Should().Throw<DomainValidationException>()
+            .Where(e => e.Code == "cannot_delete_approved_device");
+
+        pending.Invoking(d => d.EnsureCanDelete(ownerId, "web-owner-01")).Should().NotThrow();
+        rejected.Invoking(d => d.EnsureCanDelete(ownerId, "web-owner-01")).Should().NotThrow();
+        revoked.Invoking(d => d.EnsureCanDelete(ownerId, "web-owner-01")).Should().NotThrow();
+    }
 }

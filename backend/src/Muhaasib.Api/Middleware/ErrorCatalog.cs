@@ -105,6 +105,8 @@ public static class ErrorCatalog
         ["device_not_revocable"] = HttpStatusCode.UnprocessableEntity,
         ["self_device_approval_not_allowed"] = HttpStatusCode.UnprocessableEntity,
         ["cannot_revoke_current_device"] = HttpStatusCode.UnprocessableEntity,
+        ["cannot_delete_current_device"] = HttpStatusCode.UnprocessableEntity,
+        ["cannot_delete_approved_device"] = HttpStatusCode.UnprocessableEntity,
         ["invalid_device_record"] = HttpStatusCode.UnprocessableEntity,
         ["non_shop_location_not_allowed"] = HttpStatusCode.UnprocessableEntity,
         ["non_inventory_location_not_allowed"] = HttpStatusCode.UnprocessableEntity,

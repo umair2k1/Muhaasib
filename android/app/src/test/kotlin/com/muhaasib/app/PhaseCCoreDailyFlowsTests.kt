@@ -902,4 +902,41 @@ class PhaseCCoreDailyFlowsTests {
         composeRule.onNodeWithText("₹750.00").assertIsDisplayed()
         assertEquals(null, fabController.fabSpec)
     }
+
+    @Test
+    fun customersScreen_showsImmediateLoadingDialogWithCachedPreview_andClosesOnCancel() {
+        var closed = false
+        val customer = CustomerCacheEntity(
+            id = "c-1",
+            name = "Amaan Traders",
+            phone = "9876543210",
+            totalPurchases = BigDecimal("12500.00"),
+            currentCreditBalance = BigDecimal("4200.00"),
+            lastSyncedAtEpochMs = 1L,
+        )
+        composeRule.setContent {
+            MuhaasibTheme {
+                CustomersScreen(
+                    state = CustomersUiState(
+                        customers = listOf(customer),
+                        isLoadingAccount = true,
+                        openingCustomerId = "c-1",
+                        openingCustomer = customer,
+                        selectedAccount = null,
+                    ),
+                    onSearchQueryChanged = {},
+                    onSyncCustomers = {},
+                    onCreateCustomer = { _, _, _ -> },
+                    onOpenCustomer = {},
+                    onRecordPayment = { _, _, _, _ -> },
+                    onCloseCustomerAccount = { closed = true },
+                    onDismissError = {},
+                )
+            }
+        }
+        composeRule.onNodeWithText("Loading customer account…").assertIsDisplayed()
+        composeRule.onNodeWithText("Last synced balance — fetching latest ledger and bills…").assertIsDisplayed()
+        composeRule.onNodeWithText("Close").performClick()
+        assertTrue(closed)
+    }
 }

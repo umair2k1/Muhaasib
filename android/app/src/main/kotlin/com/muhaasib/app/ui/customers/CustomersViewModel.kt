@@ -40,8 +40,11 @@ import com.muhaasib.app.ui.components.parsePositivePaymentAmount
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -116,6 +119,8 @@ data class CustomersUiState(
     val customers: List<CustomerCacheEntity> = emptyList(),
     val lastSyncedMs: Long? = null,
     val selectedAccount: CustomerAccountView? = null,
+    val openingCustomerId: String? = null,
+    val openingCustomer: CustomerCacheEntity? = null,
     val isLoadingAccount: Boolean = false,
     val isSubmittingPayment: Boolean = false,
     val pendingPayments: Map<String, PendingPaymentDraft> = emptyMap(),
@@ -151,6 +156,7 @@ class CustomersViewModel @Inject constructor(
     private val _messages = Channel<String>(Channel.BUFFERED)
     val messages = _messages.receiveAsFlow()
     private var accountRequestGeneration: Long = 0L
+    private var accountLoadJob: Job? = null
     private var overdueRequestGeneration: Long = 0L
     private var composerRequestGeneration: Long = 0L
     private val dueDateEditGenerations = mutableMapOf<String, Long>()
@@ -168,6 +174,8 @@ class CustomersViewModel @Inject constructor(
         val overdueReport: OverdueBillsReportDto? = null,
         val overdueError: ApiError? = null,
         val selectedAccount: CustomerAccountView? = null,
+        val openingCustomerId: String? = null,
+        val openingCustomer: CustomerCacheEntity? = null,
         val reminderComposer: ReminderComposerState? = null,
         val udhaariForm: UdhaariFormState? = null,
         val reverseUdhaariDialog: ReverseUdhaariDialogState? = null,
@@ -216,6 +224,8 @@ class CustomersViewModel @Inject constructor(
             customers = customers,
             lastSyncedMs = syncMeta?.lastSyncedAtEpochMs,
             selectedAccount = local.selectedAccount,
+            openingCustomerId = local.openingCustomerId,
+            openingCustomer = local.openingCustomer,
             isLoadingAccount = local.isLoadingAccount,
             isSubmittingPayment = local.isSubmittingPayment,
             pendingPayments = pendingPayments,
@@ -304,8 +314,25 @@ class CustomersViewModel @Inject constructor(
     fun openCustomerAccount(customerId: String) {
         if (localState.value.isSubmittingPayment && localState.value.selectedAccount?.detail?.id == customerId) return
         val requestGen = ++accountRequestGeneration
-        viewModelScope.launch {
-            localState.update { it.copy(isLoadingAccount = true, error = null) }
+        accountLoadJob?.cancel()
+        val refreshingSameAccount = localState.value.selectedAccount?.detail?.id == customerId
+        val cachedCustomer = if (refreshingSameAccount) {
+            null
+        } else {
+            uiState.value.customers.firstOrNull { it.id == customerId }
+        }
+        // Surface loading state synchronously on tap before launching network work.
+        localState.update {
+            it.copy(
+                isLoadingAccount = true,
+                openingCustomerId = if (refreshingSameAccount) null else customerId,
+                openingCustomer = cachedCustomer,
+                selectedAccount = if (refreshingSameAccount) it.selectedAccount else null,
+                paymentDialogError = if (refreshingSameAccount) it.paymentDialogError else null,
+                error = null,
+            )
+        }
+        accountLoadJob = viewModelScope.launch {
             paymentCoordinator.refreshExpiryOffMain()
             loadCustomerAccountIntoState(customerId, requestGen, isPostPaymentRefresh = false)
         }
@@ -315,15 +342,34 @@ class CustomersViewModel @Inject constructor(
         customerId: String,
         requestGen: Long,
         isPostPaymentRefresh: Boolean,
-    ) {
-        when (val detailRes = customerRepository.getCustomerDetail(customerId)) {
+    ) = coroutineScope {
+        val activeBranchId = authRepository.session.value?.activeBranchId
+        val detailDeferred = async { customerRepository.getCustomerDetail(customerId) }
+        val balanceDeferred = async { customerRepository.getCreditBalance(customerId) }
+        val salesDeferred = async { customerRepository.getCustomerSalesPage(customerId, page = 1, pageSize = 50) }
+        val ledgerDeferred = async { customerRepository.getCustomerLedger(customerId, activeBranchId) }
+        val remindersDeferred = async { customerRepository.getCustomerPaymentReminders(customerId) }
+        val udhaariDeferred = async { customerRepository.getCustomerUdhaariPage(customerId, page = 1, pageSize = 50) }
+        val balanceSummaryDeferred = async { customerRepository.getBalanceSummary(customerId) }
+        val paymentsOverviewDeferred = async { customerRepository.getCustomerAccountPayments(customerId, page = 1, pageSize = 50) }
+
+        when (val detailRes = detailDeferred.await()) {
             is AppResult.Failure -> {
-                if (requestGen != accountRequestGeneration) return
+                balanceDeferred.cancel()
+                salesDeferred.cancel()
+                ledgerDeferred.cancel()
+                remindersDeferred.cancel()
+                udhaariDeferred.cancel()
+                balanceSummaryDeferred.cancel()
+                paymentsOverviewDeferred.cancel()
+                if (requestGen != accountRequestGeneration) return@coroutineScope
                 val currentOpen = localState.value.selectedAccount
                 if (currentOpen?.detail?.id == customerId) {
                     localState.update {
                         it.copy(
                             isLoadingAccount = false,
+                            openingCustomerId = null,
+                            openingCustomer = null,
                             selectedAccount = currentOpen.copy(
                                 requiresBalanceRefresh = isPostPaymentRefresh || currentOpen.requiresBalanceRefresh,
                                 accountRefreshError = detailRes.error,
@@ -331,19 +377,25 @@ class CustomersViewModel @Inject constructor(
                         )
                     }
                 } else {
-                    localState.update { it.copy(isLoadingAccount = false, error = detailRes.error) }
+                    localState.update {
+                        it.copy(
+                            isLoadingAccount = false,
+                            openingCustomerId = null,
+                            openingCustomer = null,
+                            error = detailRes.error,
+                        )
+                    }
                 }
             }
             is AppResult.Success -> {
-                val balanceRes = customerRepository.getCreditBalance(customerId)
-                val salesPageRes = customerRepository.getCustomerSalesPage(customerId, page = 1, pageSize = 50)
-                val activeBranchId = authRepository.session.value?.activeBranchId
-                val ledgerRes = customerRepository.getCustomerLedger(customerId, activeBranchId)
-                val remindersRes = customerRepository.getCustomerPaymentReminders(customerId)
-                val udhaariPageRes = customerRepository.getCustomerUdhaariPage(customerId, page = 1, pageSize = 50)
-                val balanceSummaryRes = customerRepository.getBalanceSummary(customerId)
-                val paymentsOverviewRes = customerRepository.getCustomerAccountPayments(customerId, page = 1, pageSize = 50)
-                if (requestGen != accountRequestGeneration) return
+                val balanceRes = balanceDeferred.await()
+                val salesPageRes = salesDeferred.await()
+                val ledgerRes = ledgerDeferred.await()
+                val remindersRes = remindersDeferred.await()
+                val udhaariPageRes = udhaariDeferred.await()
+                val balanceSummaryRes = balanceSummaryDeferred.await()
+                val paymentsOverviewRes = paymentsOverviewDeferred.await()
+                if (requestGen != accountRequestGeneration) return@coroutineScope
 
                 val salesPage = (salesPageRes as? AppResult.Success)?.value
                 val udhaariPage = (udhaariPageRes as? AppResult.Success)?.value
@@ -358,6 +410,8 @@ class CustomersViewModel @Inject constructor(
                 localState.update {
                     it.copy(
                         isLoadingAccount = false,
+                        openingCustomerId = null,
+                        openingCustomer = null,
                         selectedAccount = CustomerAccountView(
                             detail = detailRes.value,
                             creditBalance = (balanceRes as? AppResult.Success)?.value,
@@ -795,9 +849,13 @@ class CustomersViewModel @Inject constructor(
 
     fun closeCustomerAccount() {
         accountRequestGeneration++
+        accountLoadJob?.cancel()
+        accountLoadJob = null
         localState.update {
             it.copy(
                 selectedAccount = null,
+                openingCustomerId = null,
+                openingCustomer = null,
                 isLoadingAccount = false,
                 paymentDialogError = null,
             )

@@ -2442,6 +2442,7 @@ internal fun MuhaasibRoot(
                         onApproveDevice = vm::approveDevice,
                         onRejectDevice = vm::rejectDevice,
                         onRevokeDevice = vm::revokeDevice,
+                        onDeleteDevice = vm::deleteDevice,
                         onSignOut = sessionViewModel::signOut,
                         onDismissError = vm::dismissError,
                         onSavePrinterConfig = vm::savePrinterConfig,

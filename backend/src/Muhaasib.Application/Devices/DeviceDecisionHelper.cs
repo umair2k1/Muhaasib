@@ -19,19 +19,11 @@ internal enum DeviceDecisionAction
 
 internal static class DeviceDecisionHelper
 {
-    public static async Task<DeviceDto> DecideAsync(
+    public static async Task<(Device Entity, string ActorDeviceId)> LoadForActionAsync(
         IAppDbContext db,
         IAccessScope scope,
-        IBusinessClock clock,
         IClientRequestContext clientContext,
-        IAuditWriter audit,
-        IMemoryCache cache,
-        DeviceStatusCacheCoordinator? cacheCoordinator,
-        TransactionPostCommitContext? postCommit,
         Guid deviceEntityId,
-        DeviceDecisionAction action,
-        string? friendlyName,
-        string? reason,
         uint? expectedRowVersion,
         CancellationToken ct)
     {
@@ -61,8 +53,63 @@ internal static class DeviceDecisionHelper
                 "This device record was modified since you loaded it. Please reload and try again.");
         }
 
+        return (entity, clientContext.DeviceId.Trim());
+    }
+
+    public static async Task RevokeDeviceRefreshTokensAsync(
+        IAppDbContext db,
+        Guid tenantId,
+        string deviceId,
+        CancellationToken ct)
+    {
+        var deviceTokens = await db.Set<RefreshToken>().IgnoreQueryFilters()
+            .Join(
+                db.Set<User>().IgnoreQueryFilters().Where(u => u.TenantId == tenantId),
+                rt => rt.UserId,
+                u => u.Id,
+                (rt, _) => rt)
+            .Where(rt => rt.DeviceId == deviceId && !rt.IsRevoked)
+            .ToListAsync(ct);
+        foreach (var token in deviceTokens)
+        {
+            token.Revoke();
+        }
+    }
+
+    public static async Task SaveChangesWithConcurrencyGuardAsync(IAppDbContext db, CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new DomainValidationException(
+                "device_stale_state",
+                "This device record was modified concurrently. Please reload and try again.");
+        }
+    }
+
+    public static async Task<DeviceDto> DecideAsync(
+        IAppDbContext db,
+        IAccessScope scope,
+        IBusinessClock clock,
+        IClientRequestContext clientContext,
+        IAuditWriter audit,
+        IMemoryCache cache,
+        DeviceStatusCacheCoordinator? cacheCoordinator,
+        TransactionPostCommitContext? postCommit,
+        Guid deviceEntityId,
+        DeviceDecisionAction action,
+        string? friendlyName,
+        string? reason,
+        uint? expectedRowVersion,
+        CancellationToken ct)
+    {
+        var (entity, actorDeviceId) = await LoadForActionAsync(
+            db, scope, clientContext, deviceEntityId, expectedRowVersion, ct);
+
         var now = clock.UtcNow;
-        var actorDeviceId = clientContext.DeviceId.Trim();
 
         switch (action)
         {
@@ -75,18 +122,7 @@ internal static class DeviceDecisionHelper
             case DeviceDecisionAction.Revoke:
                 entity.Revoke(scope.UserId, actorDeviceId, now, reason);
                 // Immediately revoke all active refresh tokens bound to this device in this tenant.
-                var deviceTokens = await db.Set<RefreshToken>().IgnoreQueryFilters()
-                    .Join(
-                        db.Set<User>().IgnoreQueryFilters().Where(u => u.TenantId == scope.TenantId),
-                        rt => rt.UserId,
-                        u => u.Id,
-                        (rt, _) => rt)
-                    .Where(rt => rt.DeviceId == entity.DeviceId && !rt.IsRevoked)
-                    .ToListAsync(ct);
-                foreach (var token in deviceTokens)
-                {
-                    token.Revoke();
-                }
+                await RevokeDeviceRefreshTokensAsync(db, scope.TenantId, entity.DeviceId, ct);
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, null);
@@ -125,16 +161,7 @@ internal static class DeviceDecisionHelper
             },
             ct: ct);
 
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            throw new DomainValidationException(
-                "device_stale_state",
-                "This device record was modified concurrently. Please reload and try again.");
-        }
+        await SaveChangesWithConcurrencyGuardAsync(db, ct);
 
         return await DeviceQueryHelper.MapOneAsync(db, entity, ct);
     }

@@ -69,4 +69,18 @@ open class DeviceRepository @Inject constructor(
             )
         }
     }
+
+    suspend fun deleteDevice(
+        id: String,
+        reason: String? = null,
+        expectedRowVersion: Int? = null,
+    ): AppResult<Unit> = withContext(ioDispatcher) {
+        safeApiCall {
+            apiProvider.devicesApi().devicesDelete(
+                id = id,
+                expectedRowVersion = expectedRowVersion,
+                reason = reason?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
 }

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -159,6 +160,7 @@ fun SettingsAndDevicesScreen(
     onApproveDevice: (DeviceDto) -> Unit,
     onRejectDevice: (DeviceDto) -> Unit,
     onRevokeDevice: (DeviceDto) -> Unit,
+    onDeleteDevice: (DeviceDto) -> Unit = {},
     onSignOut: () -> Unit,
     onDismissError: () -> Unit,
     onSavePrinterConfig: (PrinterConfig) -> Unit = {},
@@ -189,6 +191,7 @@ fun SettingsAndDevicesScreen(
     var editingBranch by remember { mutableStateOf<BranchDto?>(null) }
     var showBluetoothPicker by remember { mutableStateOf(false) }
     var showSignOutSheet by remember { mutableStateOf(false) }
+    var pendingDeleteDevice by remember { mutableStateOf<DeviceDto?>(null) }
     var pairedPrinters by remember { mutableStateOf<List<PairedPrinterDevice>>(emptyList()) }
     var printerStatusMsg by remember { mutableStateOf<String?>(null) }
     var draftPrinter by remember(state.printerConfig) { mutableStateOf(state.printerConfig) }
@@ -823,6 +826,17 @@ fun SettingsAndDevicesScreen(
                                         Text(stringResource(R.string.device_revoke))
                                     }
                                 }
+                                if (!isCurrentDevice && device.status in setOf("Pending", "Rejected", "Revoked")) {
+                                    OutlinedButton(
+                                        onClick = { pendingDeleteDevice = device },
+                                        enabled = !state.isLoadingDevices,
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        shape = MuhaasibShapeTokens.Pill,
+                                        modifier = Modifier.heightIn(min = 48.dp),
+                                    ) {
+                                        Text(stringResource(R.string.device_delete))
+                                    }
+                                }
                             }
                         }
                     }
@@ -1053,6 +1067,39 @@ fun SettingsAndDevicesScreen(
                 Text(stringResource(R.string.sign_out_button))
             }
         }
+    }
+
+    pendingDeleteDevice?.let { target ->
+        val displayName = formatDeviceDisplayName(target)
+        val statusLabel = target.status.orEmpty()
+        val messageText = buildString {
+            append(stringResource(R.string.device_delete_confirm_message, displayName, statusLabel))
+            if (target.status == "Revoked") {
+                append("\n\n")
+                append(stringResource(R.string.device_delete_revoked_warning))
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteDevice = null },
+            title = { Text(stringResource(R.string.device_delete_confirm_title)) },
+            text = { Text(messageText) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteDevice = null
+                        onDeleteDevice(target)
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(stringResource(R.string.device_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteDevice = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
     }
 
     if (showSignOutSheet) {

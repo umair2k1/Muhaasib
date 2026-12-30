@@ -2113,4 +2113,10 @@
     <string name="ocr_offline_preview_heading">آف لائن OCR پیش نظارہ (ابھی محفوظ نہیں ہوا)</string>
     <string name="ocr_offline_preview_line_meta">مقدار %1$s %2$s • ریٹ %3$s • GST %4$s%%</string>
     <string name="ocr_disabled_message">سیٹنگز میں انوائس OCR بند ہے۔</string>
+    <string name="customer_account_loading">کسٹمر اکاؤنٹ لوڈ ہو رہا ہے…</string>
+    <string name="customer_account_cached_due_hint">آخری سنک شدہ بیلنس — تازہ ترین کھاتہ اور بل لوڈ ہو رہے ہیں…</string>
+    <string name="device_delete">حذف کریں</string>
+    <string name="device_delete_confirm_title">ڈیوائس ریکارڈ حذف کریں؟</string>
+    <string name="device_delete_confirm_message">%1$s (%2$s) کو ڈیوائس انتظام سے ہٹا دیں؟ آڈٹ تاریخ محفوظ رہے گی۔</string>
+    <string name="device_delete_revoked_warning">یہ ڈیوائس فی الحال منسوخ ہے۔ اسے حذف کرنے سے اس ڈیوائس ID کی مستقل پابندی ختم ہو جائے گی — دوبارہ جڑنے پر یہ زیرِ التوا فہرست میں آئے گی اور مالک کی منظوری درکار ہو گی۔</string>
 </resources>

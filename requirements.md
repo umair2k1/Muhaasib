@@ -694,6 +694,7 @@ Owner approvals, permission changes, device management and consolidated live rep
 - New devices require approval from an existing owner before joining the business.
 - Owners can revoke a lost or compromised device immediately from another authorized device, blocking future API access and sync.
 - Audit all enrollment and revocation events. Document that revocation cannot guarantee deletion of data or exported backups already copied to the device.
+- Owners may delete stale non-active device records (`Pending`, `Rejected`, or `Revoked`) online to clean up duplicate entries; `Approved` devices must be revoked first and the current device cannot be deleted. Deletion writes a `device.deleted` audit log entry with the full device snapshot and revokes any remaining refresh tokens for that device identifier. Deleting a `Revoked` record removes its permanent block so that identifier would re-enter as `Pending` and still require owner approval before signing in.
 
 ### 18.3 Hybrid encryption approach
 

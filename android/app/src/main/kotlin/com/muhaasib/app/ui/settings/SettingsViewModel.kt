@@ -487,6 +487,25 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun deleteDevice(device: DeviceDto) {
+        val id = device.id ?: return
+        val mutationGen = ++devicesRequestGeneration
+        viewModelScope.launch {
+            localState.update { it.copy(isLoadingDevices = true, error = null) }
+            when (val res = deviceRepository.deleteDevice(id, "Deleted by owner from Android", device.rowVersion)) {
+                is AppResult.Success -> {
+                    _messages.trySend("Device deleted.")
+                    loadDevices()
+                }
+                is AppResult.Failure -> {
+                    if (mutationGen == devicesRequestGeneration) {
+                        localState.update { it.copy(isLoadingDevices = false, error = res.error) }
+                    }
+                }
+            }
+        }
+    }
+
     fun signOut() {
         viewModelScope.launch {
             when (val res = authRepository.logout()) {

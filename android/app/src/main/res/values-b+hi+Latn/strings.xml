@@ -2113,4 +2113,10 @@
     <string name="ocr_offline_preview_heading">Offline OCR Preview (abhi save nahi hua)</string>
     <string name="ocr_offline_preview_line_meta">Qty %1$s %2$s • Rate %3$s • GST %4$s%%</string>
     <string name="ocr_disabled_message">Settings mein Invoice OCR band hai.</string>
+    <string name="customer_account_loading">Customer account load ho raha hai…</string>
+    <string name="customer_account_cached_due_hint">Aakhri synced balance — naya khata aur bills aa rahe hain…</string>
+    <string name="device_delete">Delete Karein</string>
+    <string name="device_delete_confirm_title">Device record delete karein?</string>
+    <string name="device_delete_confirm_message">%1$s (%2$s) ko Device Management se hata dein? Audit history surakshit rahegi.</string>
+    <string name="device_delete_revoked_warning">Ye device abhi revoked hai. Ise delete karne se is device ID ka permanent block hat jayega — dobara connect hone par ye Pending mein aayega aur phir se owner approval chahiye hoga.</string>
 </resources>
